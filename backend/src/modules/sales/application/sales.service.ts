@@ -84,7 +84,7 @@ export class SalesService {
     const amount = (value: unknown) => `US$ ${Number(value || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const contractData: Record<string, string> = {
       forma_pago: cashSale ? 'contado' : 'credito',
-      venta_id: String(sale.id), fecha_venta: String(sale.saleDate).split('-').reverse().join('/'),
+      venta_id: String(sale.projectNumber), fecha_venta: String(sale.saleDate).split('-').reverse().join('/'),
       fecha_entrega_lote: project?.lotDeliveryDate?.split('-').reverse().join('/') || '',
       fecha_entrega_condominio: project?.condominiumDeliveryDate?.split('-').reverse().join('/') || '',
       proyecto_nombre: project?.name || '', proyecto_ubicacion: project?.location || '',
@@ -142,7 +142,7 @@ export class SalesService {
     }
     const branding = { companyLogo, projectLogo };
     const buffer = isPdf ? await renderPdfContract(source, contractData, branding) : renderContract(source, contractData, branding);
-    return { buffer, fileName: `Contrato-V${saleId}.${isPdf ? 'pdf' : 'docx'}`, contentType: isPdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+    return { buffer, fileName: `Contrato-V${contractData.venta_id}.${isPdf ? 'pdf' : 'docx'}`, contentType: isPdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
   }
 
   async audit(userId: number, action: string, entity?: string, entityId?: number, manager?: EntityManager) {
@@ -501,7 +501,7 @@ export class SalesService {
       .leftJoinAndSelect(ClientEntity, 'c', 'c.id = s.client_id')
       .leftJoinAndSelect(LotEntity, 'l', 'l.id = s.lot_id')
       .select([
-        's.id', 's.projectId', 's.lotId', 's.clientId', 's.agentId', 's.quoteId',
+        's.id', 's.projectNumber', 's.projectId', 's.lotId', 's.clientId', 's.agentId', 's.quoteId',
         's.salePrice', 's.saleDate', 's.firstInstallmentDate', 's.commission', 's.financingBase', 's.valorCuota', 's.conditions', 's.status', 's.createdAt',
       ])
       // Postgres pliega a minúsculas cualquier alias sin comillas (AS agentName
@@ -570,7 +570,7 @@ export class SalesService {
         teaPct: tea,
       });
       return {
-        id: Number(r.s_id), projectId: Number(r.s_project_id), lotId: Number(r.s_lot_id),
+        id: Number(r.s_id), projectNumber: Number(r.s_project_number), projectId: Number(r.s_project_id), lotId: Number(r.s_lot_id),
         clientId: r.s_client_id ? Number(r.s_client_id) : null,
         clientName: r.clientName || null,
         clientDni: r.clientDni || null,
@@ -679,7 +679,7 @@ export class SalesService {
       .leftJoinAndSelect(ClientEntity, 'c', 'c.id = s.client_id')
       .leftJoinAndSelect(LotEntity, 'l', 'l.id = s.lot_id')
       .select([
-        's.id', 's.projectId', 's.lotId', 's.clientId', 's.agentId',
+        's.id', 's.projectNumber', 's.projectId', 's.lotId', 's.clientId', 's.agentId',
         's.salePrice', 's.saleDate', 's.firstInstallmentDate', 's.totalCuotas', 's.valorCuota',
         's.interestType', 's.tea', 's.conditions',
       ])
@@ -789,7 +789,7 @@ export class SalesService {
   private paymentDetails(payment?: PaymentEntity | null) {
     if (!payment) return null;
     return {
-      paymentId: Number(payment.id),
+      paymentId: Number(payment.id), projectNumber: payment.projectNumber,
       isExtraordinary: !!payment.isExtraordinary,
       installmentAllocations: payment.installmentAllocations || [],
       paidAt: payment.paidAt || null,
@@ -857,7 +857,7 @@ export class SalesService {
     const installments = await this.instRepo.find({ where: { saleId: sale.id }, order: { installmentNo: 'ASC' } });
 
     const row: any = {
-      s_id: sale.id,
+      s_id: sale.id, s_project_number: sale.projectNumber,
       s_project_id: sale.projectId,
       s_lot_id: sale.lotId,
       s_client_id: sale.clientId,
@@ -1075,7 +1075,7 @@ export class SalesService {
       this.dataSource.getRepository(PaymentEntity).find({ where: { lotId: sale.lotId }, order: { paidAt: 'ASC', id: 'ASC' } }),
     ]);
     const row: any = {
-      s_id: sale.id,
+      s_id: sale.id, s_project_number: sale.projectNumber,
       s_project_id: sale.projectId,
       s_lot_id: sale.lotId,
       s_client_id: sale.clientId,
@@ -1325,7 +1325,7 @@ export class SalesService {
 
     return {
       sale: {
-        id: Number(r.s_id),
+        id: Number(r.s_id), projectNumber: Number(r.s_project_number),
         projectId: Number(r.s_project_id),
         lotId: Number(r.s_lot_id),
         clientId: r.s_client_id ? Number(r.s_client_id) : null,

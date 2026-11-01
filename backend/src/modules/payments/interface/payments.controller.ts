@@ -15,7 +15,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { PaymentsService } from '../application/payments.service';
-import { ApprovePaymentDto, CreatePaymentDto } from '../application/dto/payment.dto';
+import { ApprovePaymentDto, CreatePaymentDto, EditPaymentDto } from '../application/dto/payment.dto';
 import { UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
@@ -76,6 +76,12 @@ export class PaymentsController {
   @Roles(UserRole.SUPERADMIN, UserRole.ADMIN)
   markPaid(@Param('id', ParseIntPipe) id: number) {
     return this.paymentsService.markPaid(id);
+  }
+
+  @Post('edit/:id')
+  @Roles(UserRole.SUPERADMIN, UserRole.ADMIN)
+  edit(@Param('id', ParseIntPipe) id: number, @Body() dto: EditPaymentDto, @CurrentUser('id') actorId: number) {
+    return this.paymentsService.edit(id, dto, actorId);
   }
 
   @Post('approve/:id')

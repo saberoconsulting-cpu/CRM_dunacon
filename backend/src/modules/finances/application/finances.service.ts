@@ -241,6 +241,7 @@ export class FinancesService {
           .select('t.id', 'id')
           .addSelect('t.project_id', 'projectId')
           .addSelect('t.payment_id', 'paymentId')
+          .addSelect('p.project_number', 'paymentProjectNumber')
           .addSelect(operationNumberSql, 'operationNumber')
           .addSelect('t.lot_id', 'lotId')
           .addSelect('t.client_id', 'clientId')
@@ -317,8 +318,9 @@ export class FinancesService {
     return {
       id: Number(r.id),
       paymentId,
+      paymentProjectNumber: r.paymentProjectNumber != null ? Number(r.paymentProjectNumber) : null,
       displayType: paymentId != null ? 'Pago de lote' : r.type === 'ingreso' ? 'Ingreso' : 'Egreso',
-      operationNumber: r.operationNumber || (paymentId != null ? `P${paymentId}` : `${fallback}${Number(r.id)}`),
+      operationNumber: r.operationNumber || (paymentId != null ? `P${r.paymentProjectNumber}` : `${fallback}${Number(r.id)}`),
       projectId: r.projectId != null ? Number(r.projectId) : null,
       lotId: r.lotId != null ? Number(r.lotId) : null,
       clientId: r.clientId != null ? Number(r.clientId) : null,

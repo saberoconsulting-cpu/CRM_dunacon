@@ -12,6 +12,9 @@ export class SaleEntity {
   @PrimaryGeneratedColumn()
   id: number;
 
+  @Column({ name: 'project_number', type: 'integer', insert: false, update: false })
+  projectNumber: number;
+
   @Column({ name: 'project_id' })
   projectId: number;
 

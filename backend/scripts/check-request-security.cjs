@@ -21,7 +21,7 @@ const {SaleEntity}=require('../src/shared/infrastructure/entities/sale.entity');
 const {UserProjectEntity}=require('../src/shared/infrastructure/entities/user-project.entity');
 const {AppSettingEntity}=require('../src/shared/infrastructure/entities/app-setting.entity');
 const {FinancialTransactionEntity}=require('../src/shared/infrastructure/entities/financial-transaction.entity');
-const {CreatePaymentDto,ApprovePaymentDto}=require('../src/modules/payments/application/dto/payment.dto');
+const {CreatePaymentDto,ApprovePaymentDto,EditPaymentDto}=require('../src/modules/payments/application/dto/payment.dto');
 const paymentData=[{id:888,projectId:10,lotId:111,agentId:101,createdBy:101,type:'otros',amount:'100',status:'pendiente'},
  {id:999,projectId:20,lotId:222,agentId:202,createdBy:202,type:'otros',amount:'100',status:'pendiente'},
  {id:777,projectId:10,lotId:333,agentId:505,createdBy:505,type:'otros',amount:'100',status:'pendiente'}];
@@ -87,9 +87,10 @@ const db={getRepository(entity){
   assert.equal((await req('/auth/session-lock',{projectId:20,locked:false})).status,403,'agent cannot unlock foreign project');
   assert.equal((await req('/auth/session-lock?projectId=20')).status,403);
   assert.equal((await req('/auth/session-lock',{projectId:10,locked:false})).status,201);
-  for(const id of [888,777,999])for(const route of ['approve','mark-paid']){
+  for(const id of [888,777,999])for(const route of ['approve','mark-paid','edit']){
    const response=await req(`/payments/${route}/${id}`,route==='approve'?dto:{},{});assert.equal(response.status,403,route+' must require manager role');
   }
+  assert.equal((await req('/payments/edit/999',{amount:60,paymentMethod:'efectivo'},{user:301,role:'admin',headers:{'x-project-id':'10'}})).status,403,'editing cannot cross current project');
   assert.equal(writes,0,'blocked requests never mutate payment state');
   assert.equal((await req('/lots/222')).status,403);
   assert.equal((await req('/lots/222',undefined,{headers:{'x-project-id':'10'}})).status,403,'forged header never overrides real resource project');
@@ -127,6 +128,11 @@ const db={getRepository(entity){
  await pipe.transform(valid,{type:'body',metatype:CreatePaymentDto});
  for(const change of [{type:'invented'},{dueDate:'2027-02-30'},{dueDate:'not-a-date'},{clientId:{}},{agentId:-1},{projectId:1.5},{amount:0},{amountUsd:-1},{exchangeRate:0}]){
   await assert.rejects(()=>pipe.transform({...valid,...change},{type:'body',metatype:CreatePaymentDto}),JSON.stringify(change));
+ }
+ const edit={amount:100,paymentMethod:'efectivo',paidAt:'2026-11-01'};
+ await pipe.transform(edit,{type:'body',metatype:EditPaymentDto});
+ for(const change of [{amount:0},{amount:-1},{amount:1.001},{paidAt:'2026-02-30'},{paymentMethod:'invented'}]){
+  await assert.rejects(()=>pipe.transform({...edit,...change},{type:'body',metatype:EditPaymentDto}),JSON.stringify(change));
  }
  console.log('PASS: foreign-project/role/module/ownership attacks denied; scoped lists, totals and alerts; manager access, shared lot lookup, revocation, DTO validation, and no unauthorized writes. No real database or upload.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

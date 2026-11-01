@@ -17,6 +17,41 @@ export class ApprovePaymentDto {
   receiptValue!: number;
 }
 
+export class EditPaymentDto {
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  amount!: number;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  receiptValue?: number;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  paidAt?: string;
+
+  @IsString()
+  @IsIn(['efectivo', 'transferencia', 'deposito', 'yape', 'plin', 'cheque_gerencia', 'tarjeta', 'otro'])
+  paymentMethod!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  reference?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  bankOperationNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  receiptNumber?: string;
+}
+
 export class CreatePaymentDto {
   @IsInt()
   @Min(1)

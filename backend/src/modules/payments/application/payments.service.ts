@@ -13,7 +13,8 @@ import { UserEntity } from '../../../shared/infrastructure/entities/user.entity'
 import { SaleEntity } from '../../../shared/infrastructure/entities/sale.entity';
 import { SaleInstallmentEntity } from '../../../shared/infrastructure/entities/sale-installment.entity';
 import { NotificationsGateway } from '../../../shared/infrastructure/websocket/notifications.gateway';
-import { ApprovePaymentDto, CreatePaymentDto } from './dto/payment.dto';
+import { ApprovePaymentDto, CreatePaymentDto, EditPaymentDto } from './dto/payment.dto';
+import { AuditLogEntity } from '../../../shared/infrastructure/entities/audit-log.entity';
 import { extraordinaryAllocation, installmentCoverage, moneyCents, InstallmentAllocation } from '../domain/installment-allocation';
 import { comparePaymentsForDisplay, paymentConcept, paymentConceptLabel, paymentConceptRank } from '../domain/payment-order';
 
@@ -284,7 +285,7 @@ export class PaymentsService {
         .leftJoinAndSelect(UserEntity, 'au', 'au.id = p.approved_by')
         .leftJoin(SaleEntity, 's', 's.id = (SELECT MAX(s2.id) FROM sales s2 WHERE s2.lot_id = p.lot_id)')
         .select([
-          'p.id', 'p.projectId', 'p.lotId', 'p.clientId', 'p.agentId', 'p.type', 'p.amount',
+          'p.id', 'p.projectNumber', 'p.projectId', 'p.lotId', 'p.clientId', 'p.agentId', 'p.type', 'p.amount',
           'p.dueDate', 'p.paymentMethod', 'p.reference', 'p.voucherUrl', 'p.paidAt', 'p.status', 'p.createdAt',
           'p.exchangeRate', 'p.amountUsd', 'p.bankOperationNumber', 'p.receiptNumber', 'p.receiptValue',
           'p.approvalDocumentUrl', 'p.receiptDocumentUrl', 'p.approvedAt', 'p.isExtraordinary', 'p.installmentAllocations',
@@ -333,16 +334,7 @@ export class PaymentsService {
         .addSelect('u.name AS "receivedByName"')
         .addSelect('au.name AS "approvedByName"'),
     );
-    qb.orderBy(
-      `CASE WHEN p.status = 'pagado' THEN 0 ELSE 1 END`,
-      'ASC',
-    )
-      .addOrderBy(
-        `CASE p.type WHEN 'reserva' THEN 0 WHEN 'adelanto' THEN 1 WHEN 'cuota_inicial' THEN 1 WHEN 'primera_cuota' THEN 2 WHEN 'cuota' THEN 2 ELSE 3 END`,
-        'ASC',
-      )
-      .addOrderBy('COALESCE(p.paid_at, p.due_date, p.created_at)', 'ASC')
-      .addOrderBy('p.id', 'ASC');
+    qb.orderBy('p.project_number', 'ASC').addOrderBy('p.id', 'ASC');
     const total = await qb.clone().getCount();
 
     // Conteos sobre TODO el filtro (no solo la página actual), para que las
@@ -355,10 +347,10 @@ export class PaymentsService {
       .select('COUNT(*)', 'count')
       .getRawOne();
 
-    qb.skip((page - 1) * limit).take(limit);
+    qb.offset((page - 1) * limit).limit(limit);
     const raw = await qb.getRawMany();
     const items = raw.map((r) => ({
-      id: Number(r.p_id), projectId: Number(r.p_project_id), lotId: Number(r.p_lot_id),
+      id: Number(r.p_id), projectNumber: Number(r.p_project_number), projectId: Number(r.p_project_id), lotId: Number(r.p_lot_id),
       clientId: r.p_client_id ? Number(r.p_client_id) : null,
       agentId: r.p_agent_id ? Number(r.p_agent_id) : null,
       type: r.p_type, amount: Number(r.p_amount),
@@ -394,6 +386,87 @@ export class PaymentsService {
       distinctLots: Number(distinctLots?.count || 0),
       pendingCount: Number(pending?.count || 0),
     };
+  }
+
+  async edit(paymentId: number, dto: EditPaymentDto, actorId: number) {
+    const saved = await this.dataSource.transaction(async manager => {
+      const repo = manager.getRepository(PaymentEntity);
+      const original = await repo.findOneBy({ id: paymentId });
+      if (!original) throw new BadRequestException('Pago no encontrado.');
+      await manager.getRepository(LotEntity).findOne({ where: { id: original.lotId }, lock: { mode: 'pessimistic_write' } });
+      const payment = await repo.findOneOrFail({ where: { id: paymentId }, lock: { mode: 'pessimistic_write' } });
+      if (payment.status === 'pagado' && !dto.paidAt && !payment.paidAt) throw new BadRequestException('Ingresa la fecha de pago.');
+      const oldAmount = moneyCents(payment.amountUsd ?? payment.amount);
+      const newAmount = moneyCents(dto.amount);
+      const changedAmount = oldAmount !== newAmount;
+      const oldAllocations = payment.installmentAllocations || [];
+      const sale = await manager.getRepository(SaleEntity).findOne({
+        where: { lotId: payment.lotId, ...(oldAllocations.length ? { id: oldAllocations[0].saleId } : {}) }, order: { id: 'DESC' },
+      });
+      const instRepo = manager.getRepository(SaleInstallmentEntity);
+      if (changedAmount && oldAllocations.length && !sale) throw new BadRequestException('La venta del pago ya no esta disponible.');
+      const schedule = sale ? await instRepo.find({ where: { saleId: sale.id }, order: { installmentNo: 'ASC' } }) : [];
+      const payments = await repo.find({ where: { lotId: payment.lotId } });
+      const others = payments.filter(item => Number(item.id) !== Number(payment.id));
+      const previousCoverage = installmentCoverage(schedule, payments);
+      const affected = new Set(previousCoverage.filter(row => row.applications.some(app => Number(app.payment.id) === paymentId))
+        .map(row => Number(row.installment.id)));
+      // Clear this payment's cached installment state before calculating its corrected contribution.
+      const cleanSchedule = schedule.map(inst => affected.has(Number(inst.id)) || Number(inst.paymentId) === paymentId
+        ? { ...inst, status: 'pendiente', paymentId: null } : inst);
+      if (changedAmount) {
+        const concept = paymentConcept(payment.type);
+        if (payment.isExtraordinary && sale) {
+          const initialPortion = concept === 'cuota_inicial'
+            ? Math.max(0, oldAmount - oldAllocations.reduce((sum, item) => sum + moneyCents(item.amount), 0)) : 0;
+          const surplus = Math.max(0, newAmount - initialPortion) / 100;
+          try {
+            payment.installmentAllocations = surplus > 0 ? extraordinaryAllocation(cleanSchedule, others, surplus,
+              dto.paidAt || new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(payment.paidAt || new Date()), concept === 'cuota_inicial') : [];
+          } catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'No se pudo distribuir el pago.'); }
+        } else if (concept === 'cuota' && sale) {
+          const target = installmentCoverage(cleanSchedule, others).find(row => affected.has(Number(row.installment.id)));
+          if (!target || newAmount > target.availableCents) throw new BadRequestException('El monto supera el saldo de esta cuota. Registra el excedente como pago extraordinario.');
+          const inst = target.installment;
+          payment.installmentAllocations = [{ saleId: Number(sale.id), installmentId: Number(inst.id), installmentNo: inst.installmentNo,
+            dueDate: String(inst.dueDate).slice(0, 10), amount: dto.amount, kind: 'installment' }];
+        }
+        if (concept === 'cuota_inicial' && sale) {
+          const registeredInitial = others.filter(item => paymentConcept(item.type) === 'cuota_inicial').reduce((sum, item) =>
+            sum + moneyCents(item.amountUsd ?? item.amount) - (item.installmentAllocations || []).reduce((total, allocation) => total + moneyCents(allocation.amount), 0), 0);
+          const correctedInitial = newAmount - (payment.installmentAllocations || []).reduce((sum, item) => sum + moneyCents(item.amount), 0);
+          if (registeredInitial + correctedInitial > moneyCents(sale.cuotaInicial)) throw new BadRequestException('El monto supera la cuota inicial de la venta.');
+        }
+        payment.amount = String(dto.amount);
+        payment.amountUsd = String(dto.amount);
+        if (payment.isExtraordinary || (payment.receiptValue != null && moneyCents(payment.receiptValue) === oldAmount)) payment.receiptValue = String(dto.amount);
+      }
+      if (dto.paidAt) payment.paidAt = new Date(`${dto.paidAt}T00:00:00-05:00`);
+      payment.paymentMethod = dto.paymentMethod;
+      if (dto.reference !== undefined) payment.reference = dto.reference;
+      if (dto.bankOperationNumber !== undefined) payment.bankOperationNumber = dto.bankOperationNumber;
+      if (dto.receiptNumber !== undefined) payment.receiptNumber = dto.receiptNumber;
+      if (dto.receiptValue !== undefined && !payment.isExtraordinary) payment.receiptValue = String(dto.receiptValue);
+      const result = await repo.save(payment);
+      if (changedAmount && sale) {
+        for (const allocation of payment.installmentAllocations || []) affected.add(Number(allocation.installmentId));
+        const coverage = installmentCoverage(cleanSchedule, [...others, payment]);
+        for (const row of coverage.filter(item => affected.has(Number(item.installment.id)))) {
+          const last = row.applications[row.applications.length - 1];
+          await instRepo.update(row.installment.id, { status: row.reduced ? 'reducida' : row.paid ? 'pagado' : 'pendiente', paymentId: last ? last.payment.id : null as any });
+        }
+      }
+      if (payment.status === 'pagado') {
+        await this.ensurePaymentIncome(result, actorId, manager);
+        await manager.getRepository(FinancialTransactionEntity).update({ paymentId: payment.id, type: 'ingreso' }, {
+          amount: payment.amountUsd ?? payment.amount, txnDate: payment.paidAt!, paymentMethod: payment.paymentMethod,
+        });
+      }
+      await manager.getRepository(AuditLogEntity).save({ userId: actorId, action: 'payment.edited', entity: 'payment', entityId: payment.id });
+      return result;
+    });
+    this.gateway.emitToAll('payment.updated', saved);
+    return saved;
   }
 
   async markPaid(paymentId: number) {
