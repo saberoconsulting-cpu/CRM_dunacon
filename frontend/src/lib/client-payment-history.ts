@@ -68,6 +68,7 @@ export function clientPaymentHistoryRows(history: RecordData): ClientHistoryRow[
   let balance = Math.max(0, cents(sale.salePrice) - cents(sale.cuotaInicial) - initialExtraordinary);
   const lastInstallmentNo = Math.max(0, ...financing.map(row => Number(row.installmentNo)));
   const result: ClientHistoryRow[] = [];
+  let tinyTailMerged = false;
   for (const row of source) {
     const isFinancing = Number(row.installmentNo) > 0;
     const realized = applied.get(row) || 0;
@@ -77,6 +78,7 @@ export function clientPaymentHistoryRows(history: RecordData): ClientHistoryRow[
       result.push({ ...row, isFinancing, monthlyInstallment: Number(row.amount || 0), realizedPayment: realized / 100, openingBalance: null, capitalAmortization: null, interest: null, extraordinaryAmortization: null, closingBalance: null, unappliedAmount: 0, payment: pay, paymentRecords: records });
       continue;
     }
+    if (tinyTailMerged && !realized && !records.length) continue;
     if (balance === 0 && !realized && !records.length) continue;
     // A reduced final term may remain in the stored schedule after its tiny
     // unpaid remainder was moved into the preceding payable installment.
@@ -88,7 +90,9 @@ export function clientPaymentHistoryRows(history: RecordData): ClientHistoryRow[
     // Keep the remainder in that installment's display instead of inventing
     // another payable row. The cash received and outstanding balance stay exact.
     const previous = result.at(-1);
-    if (Number(row.installmentNo) === lastInstallmentNo && !row.reduced && initial > 0 && initial < 100
+    const noLaterReceipts = financing.slice(financing.indexOf(row)).every(candidate =>
+      !(applied.get(candidate) || 0) && !(receipts.get(candidate) || []).length);
+    if (!row.reduced && initial > 0 && initial < 100 && noLaterReceipts
       && interest === 0 && realized === 0 && !records.length && previous?.isFinancing
       && cents(previous.extraordinaryAmortization) >= initial) {
       previous.monthlyInstallment = (cents(previous.monthlyInstallment) + initial) / 100;
@@ -96,6 +100,7 @@ export function clientPaymentHistoryRows(history: RecordData): ClientHistoryRow[
       previous.extraordinaryAmortization = (cents(previous.extraordinaryAmortization) - initial) / 100;
       previous.paid = false;
       previous.overdue = !!previous.dueDate && String(previous.dueDate).slice(0, 10) < new Date().toISOString().slice(0, 10);
+      tinyTailMerged = true;
       continue;
     }
     const scheduled = Math.max(0, cents(row.amount));

@@ -124,6 +124,11 @@ assert.equal(legacyTinyRows[0].monthlyInstallment,100.01);
 assert.equal(legacyTinyRows[0].realizedPayment,199.99);
 assert.equal(legacyTinyRows[0].closingBalance,0.01);
 assert.equal(legacyTinyRows[0].paid,false,'one unpaid cent is not reported as collected');
+const longLegacyTail={...legacyTinyTail,plan:[...legacyTinyTail.plan,
+ ...Array.from({length:18},(_,i)=>({id:i+3,installmentNo:i+3,amount:100,paid:false,dueDate:'2023-03-01'}))]};
+const longLegacyRows=rowsFor(longLegacyTail);
+assert.equal(longLegacyRows.length,1,'later contracted installments do not create a one-cent row');
+assert.equal(longLegacyRows[0].closingBalance,0.01);
 const repeated=receipt(3,8000,[allocation(4,2000),allocation(5,2000),allocation(6,2000),allocation(19,2000,'term_reduction')]);
 rows=rowsFor(history([payment,repeated]));
 assert.equal(rows.length,18); assert.equal(totalsFor(rows).realizedPayment,16000);
