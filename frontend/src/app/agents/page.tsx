@@ -199,7 +199,7 @@ export default function AgentsPage() {
     if (!selectedAgent) return;
     const rowsHtml = fichaSales.map((sale) => `
       <tr>
-        <td>${sale.id ? `V${sale.id}` : '-'}</td>
+        <td>${sale.id ? `V${sale.projectNumber}` : '-'}</td>
         <td>${sale.lotCode || sale.lot_code || sale.lotId || sale.lot_id || '-'}</td>
         <td>${sale.clientName || sale.client_name || '-'}</td>
         <td>${sale.agentName || selectedAgent.name}</td>
@@ -346,7 +346,7 @@ export default function AgentsPage() {
               <tbody className="divide-y divide-slate-100">
                 {fichaPage.rows.map((sale) => (
                   <tr key={sale.id}>
-                    <td className="td-base">V{sale.id}</td>
+                    <td className="td-base">V{sale.projectNumber}</td>
                     <td className="td-base">{sale.lotCode || sale.lotId || '-'}</td>
                     <td className="td-base">{sale.clientName || '-'}</td>
                     <td className="td-base text-right font-semibold">{show(saleAmount(sale))}</td>

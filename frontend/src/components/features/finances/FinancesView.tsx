@@ -18,7 +18,7 @@ import { FiEdit3, FiSearch, FiTrash2, FiX, FiDollarSign, FiCreditCard, FiTrendin
 
 type T = {
   id: number; type: string; displayType?: string; category: string; concept: string; amount: string; txnDate: string; projectId?: number | null;
-  paymentId?: number | null; lotId?: number | null; clientId?: number | null; lotCode?: string | null; clientName?: string | null; paymentMethod?: string | null;
+  paymentId?: number | null; paymentProjectNumber?: number | null; lotId?: number | null; clientId?: number | null; lotCode?: string | null; clientName?: string | null; paymentMethod?: string | null;
   paymentCategory?: string | null; categoryCode?: string | null; classification?: string | null; agentName?: string | null; operationNumber?: string | null;
 };
 
@@ -1383,7 +1383,7 @@ export default function FinancesView({ lockedProjectId }: { lockedProjectId?: nu
                 <tbody className="divide-y divide-slate-100">
                   {txns.map((t) => (
                     <tr key={t.id}>
-                      <td className="td-base font-semibold">{t.paymentId != null ? `P${t.paymentId}` : t.operationNumber || `${t.type === 'ingreso' ? 'I' : 'E'}${t.id}`}</td>
+                      <td className="td-base font-semibold">{t.paymentId != null ? `P${t.paymentProjectNumber}` : t.operationNumber || `${t.type === 'ingreso' ? 'I' : 'E'}${t.id}`}</td>
                       <td className="td-base"><span className="inline-block whitespace-nowrap">{t.lotCode || (t.lotId ? `#${t.lotId}` : '-')}</span></td>
                       <td className="td-base">{t.clientName || (t.clientId ? `#${t.clientId}` : '-')}</td>
                       <td className="td-base">{paymentLabel(t.paymentMethod)}</td>

@@ -286,8 +286,8 @@ export class PaymentsService {
         .leftJoin(SaleEntity, 's', 's.id = (SELECT MAX(s2.id) FROM sales s2 WHERE s2.lot_id = p.lot_id)')
         .select([
           'p.id', 'p.projectNumber', 'p.projectId', 'p.lotId', 'p.clientId', 'p.agentId', 'p.type', 'p.amount',
-          'p.dueDate', 'p.paymentMethod', 'p.reference', 'p.voucherUrl', 'p.paidAt', 'p.status', 'p.createdAt',
-          'p.exchangeRate', 'p.amountUsd', 'p.bankOperationNumber', 'p.receiptNumber', 'p.receiptValue',
+          'p.dueDate', 'p.paymentMethod', 'p.reference', 'p.voucherUrl', 'p.voucherUrls', 'p.paidAt', 'p.status', 'p.createdAt',
+          'p.note', 'p.exchangeRate', 'p.amountUsd', 'p.bankOperationNumber', 'p.receiptNumber', 'p.receiptValue',
           'p.approvalDocumentUrl', 'p.receiptDocumentUrl', 'p.approvedAt', 'p.isExtraordinary', 'p.installmentAllocations',
         ])
         // Postgres pliega a minúsculas cualquier alias sin comillas — mismo bug
@@ -361,7 +361,11 @@ export class PaymentsService {
       stage: String(r.p_status) === 'pagado' ? 'pagado' : 'pendiente',
       dueDate: calendarDate(r.p_due_date), paymentMethod: r.p_payment_method,
       reference: r.p_reference, voucherUrl: r.p_voucher_url,
+      voucherUrls: Array.isArray(r.p_voucher_urls) && r.p_voucher_urls.length
+        ? Array.from({ length: 3 }, (_, index) => typeof r.p_voucher_urls[index] === 'string' ? r.p_voucher_urls[index] : '')
+        : r.p_voucher_url ? [r.p_voucher_url, '', ''] : ['', '', ''],
       paidAt: r.p_paid_at, status: r.p_status, createdAt: r.p_created_at,
+      note: r.p_note || null,
       lotCode: r.lotCode || null,
       lotAreaM2: r.lotAreaM2 != null ? Number(r.lotAreaM2) : null,
       salePrice: r.salePrice != null ? Number(r.salePrice) : null,
@@ -399,12 +403,14 @@ export class PaymentsService {
       const oldAmount = moneyCents(payment.amountUsd ?? payment.amount);
       const newAmount = moneyCents(dto.amount);
       const changedAmount = oldAmount !== newAmount;
+      const nextIsExtraordinary = dto.isExtraordinary ?? !!payment.isExtraordinary;
+      const extraordinaryChanged = nextIsExtraordinary !== !!payment.isExtraordinary;
       const oldAllocations = payment.installmentAllocations || [];
       const sale = await manager.getRepository(SaleEntity).findOne({
         where: { lotId: payment.lotId, ...(oldAllocations.length ? { id: oldAllocations[0].saleId } : {}) }, order: { id: 'DESC' },
       });
       const instRepo = manager.getRepository(SaleInstallmentEntity);
-      if (changedAmount && oldAllocations.length && !sale) throw new BadRequestException('La venta del pago ya no esta disponible.');
+      if ((changedAmount || extraordinaryChanged) && oldAllocations.length && !sale) throw new BadRequestException('La venta del pago ya no esta disponible.');
       const schedule = sale ? await instRepo.find({ where: { saleId: sale.id }, order: { installmentNo: 'ASC' } }) : [];
       const payments = await repo.find({ where: { lotId: payment.lotId } });
       const others = payments.filter(item => Number(item.id) !== Number(payment.id));
@@ -414,41 +420,58 @@ export class PaymentsService {
       // Clear this payment's cached installment state before calculating its corrected contribution.
       const cleanSchedule = schedule.map(inst => affected.has(Number(inst.id)) || Number(inst.paymentId) === paymentId
         ? { ...inst, status: 'pendiente', paymentId: null } : inst);
-      if (changedAmount) {
-        const concept = paymentConcept(payment.type);
-        if (payment.isExtraordinary && sale) {
-          const initialPortion = concept === 'cuota_inicial'
-            ? Math.max(0, oldAmount - oldAllocations.reduce((sum, item) => sum + moneyCents(item.amount), 0)) : 0;
+      const concept = paymentConcept(payment.type);
+      if ((changedAmount || extraordinaryChanged) && nextIsExtraordinary && (!sale || !['cuota', 'cuota_inicial'].includes(concept))) {
+        throw new BadRequestException('El ingreso extraordinario solo se aplica a cuotas de una venta con cronograma.');
+      }
+      if (changedAmount || extraordinaryChanged) {
+        if (nextIsExtraordinary && sale) {
+          let initialPortion = 0;
+          if (concept === 'cuota_inicial') {
+            const registeredInitial = others.filter(item => paymentConcept(item.type) === 'cuota_inicial').reduce((sum, item) =>
+              sum + moneyCents(item.amountUsd ?? item.amount) - (item.installmentAllocations || []).reduce((total, allocation) => total + moneyCents(allocation.amount), 0), 0);
+            initialPortion = Math.min(newAmount, Math.max(0, moneyCents(sale.cuotaInicial) - registeredInitial));
+          }
           const surplus = Math.max(0, newAmount - initialPortion) / 100;
           try {
             payment.installmentAllocations = surplus > 0 ? extraordinaryAllocation(cleanSchedule, others, surplus,
               dto.paidAt || new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(payment.paidAt || new Date()), concept === 'cuota_inicial') : [];
           } catch (error) { throw new BadRequestException(error instanceof Error ? error.message : 'No se pudo distribuir el pago.'); }
         } else if (concept === 'cuota' && sale) {
-          const target = installmentCoverage(cleanSchedule, others).find(row => affected.has(Number(row.installment.id)));
+          const coverage = installmentCoverage(cleanSchedule, others);
+          const previousInstallmentId = oldAllocations.find(item => item.kind === 'installment')?.installmentId;
+          const dueDate = dto.dueDate || payment.dueDate;
+          const target = coverage.find(row => row.availableCents > 0 && Number(row.installment.id) === Number(previousInstallmentId))
+            || (!payment.isExtraordinary ? coverage.find(row => row.availableCents > 0 && affected.has(Number(row.installment.id))) : undefined)
+            || coverage.find(row => row.availableCents > 0 && dueDate && String(row.installment.dueDate).slice(0, 10) === String(dueDate).slice(0, 10))
+            || coverage.find(row => row.availableCents > 0);
           if (!target || newAmount > target.availableCents) throw new BadRequestException('El monto supera el saldo de esta cuota. Registra el excedente como pago extraordinario.');
           const inst = target.installment;
           payment.installmentAllocations = [{ saleId: Number(sale.id), installmentId: Number(inst.id), installmentNo: inst.installmentNo,
             dueDate: String(inst.dueDate).slice(0, 10), amount: dto.amount, kind: 'installment' }];
         }
-        if (concept === 'cuota_inicial' && sale) {
+        if (concept === 'cuota_inicial' && sale && !nextIsExtraordinary) {
+          payment.installmentAllocations = [];
           const registeredInitial = others.filter(item => paymentConcept(item.type) === 'cuota_inicial').reduce((sum, item) =>
             sum + moneyCents(item.amountUsd ?? item.amount) - (item.installmentAllocations || []).reduce((total, allocation) => total + moneyCents(allocation.amount), 0), 0);
-          const correctedInitial = newAmount - (payment.installmentAllocations || []).reduce((sum, item) => sum + moneyCents(item.amount), 0);
-          if (registeredInitial + correctedInitial > moneyCents(sale.cuotaInicial)) throw new BadRequestException('El monto supera la cuota inicial de la venta.');
+          if (registeredInitial + newAmount > moneyCents(sale.cuotaInicial)) throw new BadRequestException('El monto supera la cuota inicial de la venta.');
         }
         payment.amount = String(dto.amount);
         payment.amountUsd = String(dto.amount);
-        if (payment.isExtraordinary || (payment.receiptValue != null && moneyCents(payment.receiptValue) === oldAmount)) payment.receiptValue = String(dto.amount);
+        if (nextIsExtraordinary || (payment.receiptValue != null && moneyCents(payment.receiptValue) === oldAmount)) payment.receiptValue = String(dto.amount);
       }
+      payment.isExtraordinary = nextIsExtraordinary;
+      if (extraordinaryChanged && nextIsExtraordinary) payment.receiptValue = String(dto.amount);
       if (dto.paidAt) payment.paidAt = new Date(`${dto.paidAt}T00:00:00-05:00`);
+      if (dto.dueDate !== undefined) payment.dueDate = dto.dueDate || null;
+      if (dto.note !== undefined) payment.note = dto.note;
       payment.paymentMethod = dto.paymentMethod;
       if (dto.reference !== undefined) payment.reference = dto.reference;
       if (dto.bankOperationNumber !== undefined) payment.bankOperationNumber = dto.bankOperationNumber;
       if (dto.receiptNumber !== undefined) payment.receiptNumber = dto.receiptNumber;
       if (dto.receiptValue !== undefined && !payment.isExtraordinary) payment.receiptValue = String(dto.receiptValue);
       const result = await repo.save(payment);
-      if (changedAmount && sale) {
+      if ((changedAmount || extraordinaryChanged) && sale) {
         for (const allocation of payment.installmentAllocations || []) affected.add(Number(allocation.installmentId));
         const coverage = installmentCoverage(cleanSchedule, [...others, payment]);
         for (const row of coverage.filter(item => affected.has(Number(item.installment.id)))) {
@@ -566,9 +589,18 @@ export class PaymentsService {
 
   // Adjuntar/actualizar comprobante (voucher) mediante URL de subida previa
   async attachVoucher(paymentId: number, url: string) {
+    return this.attachVoucherAtIndex(paymentId, url, 0);
+  }
+
+  async attachVoucherAtIndex(paymentId: number, url: string, index: number) {
+    if (!Number.isInteger(index) || index < 0 || index > 2) throw new BadRequestException('El pago admite hasta 3 vouchers.');
     const payment = await this.paymentRepo.findOne({ where: { id: paymentId } });
     if (!payment) return null;
-    payment.voucherUrl = url;
+    const vouchers = Array.from({ length: 3 }, (_, slot) => payment.voucherUrls?.[slot] || '');
+    if (!vouchers.some(Boolean) && payment.voucherUrl) vouchers[0] = payment.voucherUrl;
+    vouchers[index] = url;
+    payment.voucherUrls = vouchers;
+    if (index === 0) payment.voucherUrl = url;
     const saved = await this.paymentRepo.save(payment);
     this.gateway.emitToAll('payment.updated', saved);
     return saved;

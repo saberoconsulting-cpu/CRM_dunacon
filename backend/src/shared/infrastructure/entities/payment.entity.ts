@@ -52,6 +52,9 @@ export class PaymentEntity {
   @Column({ name: 'voucher_url', length: 500, nullable: true })
   voucherUrl: string;
 
+  @Column({ name: 'voucher_urls', type: 'jsonb', default: () => "'[]'::jsonb" })
+  voucherUrls: string[];
+
   @Column({ name: 'paid_at', type: 'timestamptz', nullable: true })
   paidAt: Date;
 

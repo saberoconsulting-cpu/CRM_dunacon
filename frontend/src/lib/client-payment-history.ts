@@ -66,7 +66,7 @@ export function clientPaymentHistoryRows(history: RecordData): ClientHistoryRow[
   const initialExtraordinary = source.filter(row => row.kind === 'cuota_inicial')
     .reduce((sum, row) => sum + Math.max(0, (applied.get(row) || 0) - cents(row.amount)), 0);
   let balance = Math.max(0, cents(sale.salePrice) - cents(sale.cuotaInicial) - initialExtraordinary);
-  const lastInstallmentNo = Math.max(Number(sale.totalCuotas || 0), ...financing.map(row => Number(row.installmentNo)));
+  const lastInstallmentNo = Math.max(0, ...financing.map(row => Number(row.installmentNo)));
   const result: ClientHistoryRow[] = [];
   for (const row of source) {
     const isFinancing = Number(row.installmentNo) > 0;

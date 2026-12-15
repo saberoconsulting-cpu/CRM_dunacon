@@ -98,6 +98,19 @@ export class PaymentsController {
     return this.paymentsService.attachVoucher(id, up.secure_url);
   }
 
+  @Post('voucher/:id/:index')
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } }))
+  async attachVoucherAtIndex(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('index', ParseIntPipe) index: number,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    if (index < 0 || index > 2) throw new BadRequestException('El pago admite hasta 3 vouchers.');
+    if (!file || !/\.(pdf|png|jpe?g|webp|heic|heif)$/i.test(file.originalname)) throw new BadRequestException('Selecciona una imagen o PDF (maximo 10 MB).');
+    const up = await uploadToCloudinary(file.buffer, 'uploads');
+    return this.paymentsService.attachVoucherAtIndex(id, up.secure_url, index);
+  }
+
   @Post('approval-doc/:id')
   @Roles(UserRole.SUPERADMIN, UserRole.ADMIN)
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } }))

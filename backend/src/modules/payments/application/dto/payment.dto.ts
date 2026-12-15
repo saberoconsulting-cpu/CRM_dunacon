@@ -12,7 +12,7 @@ export class ApprovePaymentDto {
   @MaxLength(255)
   receiptNumber!: string;
 
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   receiptValue!: number;
 }
@@ -23,6 +23,10 @@ export class EditPaymentDto {
   amount!: number;
 
   @IsOptional()
+  @IsBoolean()
+  isExtraordinary?: boolean;
+
+  @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   receiptValue?: number;
@@ -31,6 +35,16 @@ export class EditPaymentDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   @IsDateString({ strict: true })
   paidAt?: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  dueDate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  note?: string;
 
   @IsString()
   @IsIn(['efectivo', 'transferencia', 'deposito', 'yape', 'plin', 'cheque_gerencia', 'tarjeta', 'otro'])
@@ -76,7 +90,7 @@ export class CreatePaymentDto {
   @IsIn(['reserva', 'adelanto', 'cuota_inicial', 'primera_cuota', 'cuota', 'otros'])
   type!: 'reserva' | 'adelanto' | 'cuota_inicial' | 'primera_cuota' | 'cuota' | 'otros';
 
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   amount!: number;
 
@@ -116,7 +130,7 @@ export class CreatePaymentDto {
   exchangeRate?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   amountUsd?: number;
 
@@ -133,7 +147,7 @@ export class CreatePaymentDto {
   receiptNumber?: string;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   receiptValue?: number;
 }

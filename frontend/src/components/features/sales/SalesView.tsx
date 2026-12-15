@@ -123,7 +123,7 @@ function FilterSelect({
 }
 
 type S = {
-  id: number; projectId: number; lotId: number; clientId?: number | null; agentId?: number | null;
+  id: number; projectNumber: number; projectId: number; lotId: number; clientId?: number | null; agentId?: number | null;
   salePrice: string; saleDate: string; firstInstallmentDate?: string | null; commission: string; agentName?: string | null; clientName?: string | null;
   lotCode?: string | null; conditions?: string | null; approvalStatus?: string; totalCuotas?: number;
   interestType?: string; tea?: number; financingBase?: number; valorCuota?: number; planStatus?: string; lotAreaM2?: number;
@@ -361,7 +361,7 @@ export default function SalesView({ lockedProjectId }: { lockedProjectId?: numbe
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement('a');
       link.href = url;
-      link.download = `Contrato-V${saleId}.${response.headers.get('content-type')?.includes('application/pdf') ? 'pdf' : 'docx'}`;
+      link.download = `Contrato-V${rows.find((sale) => sale.id === saleId)?.projectNumber ?? pending.find((sale) => sale.id === saleId)?.projectNumber ?? ""}.${response.headers.get('content-type')?.includes('application/pdf') ? 'pdf' : 'docx'}`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -1056,14 +1056,14 @@ export default function SalesView({ lockedProjectId }: { lockedProjectId?: numbe
       ` : ''}
     ` : '';
     printHtml(`
-      <html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Ficha de venta V${s.id}</title><style>
+      <html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Ficha de venta V${s.projectNumber}</title><style>
         body{font-family:Arial,Helvetica,sans-serif;margin:28px;color:#171717;background:white;font-size:14px}.brand{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;border-bottom:3px solid #1877F2;padding-bottom:14px;margin-bottom:16px}.logos{display:flex;align-items:center;gap:12px}.logos img{height:42px;max-width:150px;object-fit:contain}.eyebrow{margin:0 0 5px;color:#1877F2;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}h1{margin:0;font-size:25px;line-height:1.15;color:#111827}h2{font-size:15px;margin:18px 0 8px;color:#1259C4;text-transform:uppercase;letter-spacing:.04em}p{margin:4px 0 0;color:#6B7280;font-size:13px}.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:14px 0 18px}.summary div{border:1px solid #E5E7EB;background:#F8FAFC;padding:10px 11px;border-radius:6px}.summary span{display:block;color:#6B7280;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}.summary strong{display:block;margin-top:4px;color:#111827;font-size:15px}.sale-data-table td{width:24%}.sale-data-table .label{width:24%}.sale-data-table .sale-data-gap{width:4%;border:none;background:white;padding:0}.sale-data-table .value-cell{overflow-wrap:anywhere;word-break:break-word}.summary-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:6px;margin:14px 0 18px}.summary-row div{border:1px solid #E5E7EB;background:#F8FAFC;padding:9px 8px;border-radius:6px;min-width:0}.summary-row span{display:block;color:#6B7280;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;line-height:1.2}.summary-row strong{display:block;margin-top:3px;color:#111827;font-size:14px;white-space:nowrap}.summary-row .finance-highlight{border-color:#1877F2;background:#F5F9FF;border-left:4px solid #1877F2}.summary-row .finance-highlight strong{color:#1259C4}.summary-row .tiny{display:inline;margin-left:3px;color:#64748B;font-size:10px;font-weight:700;text-transform:none;letter-spacing:0}table{width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:16px;background:white}th{background:#1877F2;color:white;border:1px solid #1877F2;padding:9px 8px;font-size:13px;text-align:left;text-transform:uppercase}td{border:1px solid #E5E7EB;padding:9px 8px;font-size:14px;vertical-align:top}tbody tr:nth-child(even){background:#F8FAFC}.label{background:#D8E8FF;font-weight:700;color:#111827;width:34%}.total-row td{background:#EAF3FF !important;border-color:#B9D2F4;font-weight:800;color:#0B2F6E}.sale-schedule .total-row td{font-size:11px;padding:8px 4px}.sale-schedule .total-row td.num{white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.num{text-align:right;white-space:nowrap;font-weight:700;color:#1259C4}.watermark{position:fixed;left:50%;top:54%;transform:translate(-50%,-50%) rotate(-28deg);opacity:.06;z-index:-1}.watermark img{width:560px;max-width:72vw}.footer{margin-top:18px;border-top:1px solid #E5E7EB;padding-top:8px;color:#6B7280;font-size:12px;text-align:right}
         /* Solo pantalla: nunca aplicar el layout movil al imprimir/PDF. */
         @media screen and (max-width:640px){body{margin:12px}.brand{flex-direction:column;gap:10px}.logos img{height:32px;max-width:120px}h1{font-size:17px}h2{font-size:11px;margin:14px 0 6px}p{font-size:11px}.summary{grid-template-columns:repeat(2,minmax(0,1fr))}.summary-row{grid-template-columns:repeat(2,minmax(0,1fr))}table{table-layout:auto}th,td{padding:5px 4px;font-size:10px}.watermark img{width:300px}}
         @media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.schedule-start{break-before:page;page-break-before:always;break-after:avoid;page-break-after:avoid;margin-top:0}.sale-schedule thead{display:table-header-group}.sale-schedule th{background:#1877F2!important;color:#fff!important}.sale-schedule tr{break-inside:avoid;page-break-inside:avoid}body{margin:18px;font-size:14px}thead{display:table-header-group}.brand,.summary,.summary-row,.total-row{break-inside:avoid}.summary-row{display:grid !important;grid-auto-flow:column !important;grid-template-columns:none !important;grid-auto-columns:minmax(0,1fr) !important;gap:6px !important}.summary-row span{font-size:10px !important;line-height:1.15 !important}.summary-row strong{font-size:13px !important;white-space:nowrap !important}.final-conditions{grid-auto-flow:row !important;grid-template-columns:repeat(4,minmax(0,1fr)) !important;grid-auto-columns:auto !important}.final-conditions strong{white-space:normal !important;overflow-wrap:anywhere !important}.watermark{position:fixed}}
       </style></head><body>
         <div class="watermark"><img src="${escapeHtml(adminLogoUrl)}" alt="" /></div>
-        <div class="brand"><div><p class="eyebrow">Ficha de venta</p><h1>Venta V${s.id} - ${escapeHtml(s.lotCode || `Lote ${s.lotId}`)}</h1><p>${escapeHtml(project?.name || `Proyecto ${s.projectId}`)} - generado ${new Date().toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short' })}</p></div><div class="logos">${projectLogoUrl ? `<img src="${escapeHtml(projectLogoUrl)}" alt="Proyecto" />` : ''}<img src="${escapeHtml(adminLogoUrl)}" alt="Dunacon" /></div></div>
+        <div class="brand"><div><p class="eyebrow">Ficha de venta</p><h1>Venta V${s.projectNumber} - ${escapeHtml(s.lotCode || `Lote ${s.lotId}`)}</h1><p>${escapeHtml(project?.name || `Proyecto ${s.projectId}`)} - generado ${new Date().toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short' })}</p></div><div class="logos">${projectLogoUrl ? `<img src="${escapeHtml(projectLogoUrl)}" alt="Proyecto" />` : ''}<img src="${escapeHtml(adminLogoUrl)}" alt="Dunacon" /></div></div>
         <div class="summary"><div><span>Precio final</span><strong>${escapeHtml(usdMoney(salePriceValue))}</strong></div><div><span>Comision</span><strong>${escapeHtml(usdMoney(commission))}</strong></div><div><span>Forma de pago</span><strong>${escapeHtml(formaPago)}</strong></div><div><span>Cuota</span><strong>${escapeHtml(valorCuota ? usdMoney(valorCuota) : '-')}</strong></div></div>
         <h2>Datos de la venta</h2><table class="sale-data-table"><tbody>${detailRowsHtml}</tbody></table>
         ${financingBlock}
@@ -1358,7 +1358,7 @@ export default function SalesView({ lockedProjectId }: { lockedProjectId?: numbe
                   const f = saleFinancials(s);
                   return (
                   <tr key={s.id}>
-                    <td className="td-base text-slate-400">V{s.id}</td>
+                    <td className="td-base text-slate-400">V{s.projectNumber}</td>
                     <td className="td-base font-medium">{s.lotCode || `Lote ${s.lotId}`}</td>
                     <td className="td-base">{s.clientName || '—'}</td>
                     <td className="td-base tabular-nums">{s.clientDni || '—'}</td>
@@ -1378,7 +1378,7 @@ export default function SalesView({ lockedProjectId }: { lockedProjectId?: numbe
                       </button>
                     </td>
                     <td className="td-base text-center">
-                      <button type="button" className="inline-grid h-7 w-7 place-items-center rounded-md border border-slate-200 text-[#1877F2] hover:bg-slate-50 disabled:opacity-50" disabled={contractBusy !== null} onClick={() => downloadContract(s.id)} title="Descargar contrato" aria-label={`Descargar contrato de venta V${s.id}`}>
+                      <button type="button" className="inline-grid h-7 w-7 place-items-center rounded-md border border-slate-200 text-[#1877F2] hover:bg-slate-50 disabled:opacity-50" disabled={contractBusy !== null} onClick={() => downloadContract(s.id)} title="Descargar contrato" aria-label={`Descargar contrato de venta V${s.projectNumber}`}>
                         <FiDownload />
                       </button>
                     </td>
@@ -1413,7 +1413,7 @@ export default function SalesView({ lockedProjectId }: { lockedProjectId?: numbe
                   const f = saleFinancials(s);
                   return (
                   <tr key={s.id}>
-                    <td className="td-base text-slate-400">V{s.id}</td>
+                    <td className="td-base text-slate-400">V{s.projectNumber}</td>
                     <td className="td-base font-medium">{s.lotCode || `Lote ${s.lotId}`}</td>
                     <td className="td-base">{s.clientName || '—'}</td>
                     <td className="td-base tabular-nums">{s.clientDni || '—'}</td>
@@ -1434,7 +1434,7 @@ export default function SalesView({ lockedProjectId }: { lockedProjectId?: numbe
                       </button>
                     </td>
                     <td className="td-base text-center">
-                      <button type="button" className="inline-grid h-7 w-7 place-items-center rounded-md border border-slate-200 text-[#1877F2] hover:bg-slate-50 disabled:opacity-50" disabled={contractBusy !== null} onClick={() => downloadContract(s.id)} title="Descargar contrato" aria-label={`Descargar contrato de venta V${s.id}`}>
+                      <button type="button" className="inline-grid h-7 w-7 place-items-center rounded-md border border-slate-200 text-[#1877F2] hover:bg-slate-50 disabled:opacity-50" disabled={contractBusy !== null} onClick={() => downloadContract(s.id)} title="Descargar contrato" aria-label={`Descargar contrato de venta V${s.projectNumber}`}>
                         <FiDownload />
                       </button>
                     </td>

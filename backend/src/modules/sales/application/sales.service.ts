@@ -463,8 +463,15 @@ export class SalesService {
       interestType: sale.interestType,
       teaPct: Number(sale.tea || 0),
     });
+    // A cent-sized terminal remainder belongs to the preceding installment;
+    // it must not become a separate charge in the payment history.
+    const scheduleRows = [...plan.rows];
+    if (scheduleRows.length > 1 && scheduleRows.at(-1)!.cuota > 0 && scheduleRows.at(-1)!.cuota < 1) {
+      scheduleRows[scheduleRows.length - 2].cuota = Math.round((scheduleRows[scheduleRows.length - 2].cuota + scheduleRows.at(-1)!.cuota) * 100) / 100;
+      scheduleRows.pop();
+    }
     const rows: Partial<SaleInstallmentEntity>[] = [];
-    for (const row of plan.rows) {
+    for (const row of scheduleRows) {
       rows.push({
         saleId: sale.id,
         installmentNo: row.month,

@@ -9,7 +9,9 @@ export function paymentEvidence(pay: any): EvidenceItem[] {
   return [
     { label: 'Operación bancaria', url: pay.approvalDocumentUrl },
     { label: 'Boleta', url: pay.receiptDocumentUrl },
-    { label: 'Comprobante', url: pay.voucherUrl },
+    ...(Array.isArray(pay.voucherUrls) && pay.voucherUrls.some(Boolean)
+      ? pay.voucherUrls.map((url: string, index: number) => ({ label: `Voucher ${index + 1}`, url }))
+      : pay.voucherUrl ? [{ label: 'Voucher 1', url: pay.voucherUrl }] : []),
   ].filter((item): item is EvidenceItem => !!item.url);
 }
 

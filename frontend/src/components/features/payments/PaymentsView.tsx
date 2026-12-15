@@ -2,7 +2,7 @@
 import { lotPaymentUsd, extraordinaryPaymentBreakdown, savedPaymentBreakdown, savedPaymentInstallmentCount } from '@/lib/lot-payment-amount';
 import WorkspacePanel from '@/components/layout/WorkspacePanel';
 import { clientPaymentHistoryRows, clientPaymentHistoryTotals, formatClientHistoryDate } from '@/lib/client-payment-history';
-import { useEffect, useState, useCallback, useRef, type ReactNode } from 'react';
+import { useEffect, useState, useCallback, useRef, Fragment, type ReactNode } from 'react';
 import { Toaster, toast, Field, EmptyState } from '@/components/ui/ui';
 import { KpiCard } from '@/components/ui/Metrics';
 import { api, getToken, uploadFile } from '@/lib/api';
@@ -28,17 +28,18 @@ import { Select } from '@/components/ui/Select';
 import { printHtml } from '@/lib/print';
 import { getSocket } from '@/lib/socket';
 import { EvidenceButton } from './EvidenceViewer';
-import { comparePaymentRows, PAYMENT_CONCEPT_LABEL } from './paymentOrder';
-import { FiActivity, FiAlertTriangle, FiCamera, FiClock, FiCreditCard, FiDollarSign, FiEdit3, FiFileText, FiMoreVertical, FiRefreshCw, FiTrendingUp, FiUpload, FiX } from 'react-icons/fi';
+import { PAYMENT_CONCEPT_LABEL } from './paymentOrder';
+import { FiActivity, FiAlertTriangle, FiCamera, FiCheck, FiClock, FiCreditCard, FiDollarSign, FiFileText, FiMoreVertical, FiPlus, FiRefreshCw, FiTrendingUp, FiUpload, FiX } from 'react-icons/fi';
 
 type P = {
   isExtraordinary?: boolean;
   installmentAllocations?: { amount: number; kind: string }[];
-  id: number; projectId: number; lotId: number; clientId?: number | null; type: string; amount: string;
+  id: number; projectNumber: number; projectId: number; lotId: number; clientId?: number | null; type: string; amount: string;
   dueDate?: string | null; paidAt?: string | null; status: string; createdAt?: string | null;
   lotCode?: string | null; lotAreaM2?: number | null; clientName?: string | null; salePrice?: number | null;
   cuotaInicial?: number | null; valorCuota?: number | null; totalCuotas?: number | null;
-  receivedByName?: string | null; paymentMethod?: string; reference?: string | null; voucherUrl?: string | null;
+  receivedByName?: string | null; paymentMethod?: string; reference?: string | null; voucherUrl?: string | null; voucherUrls?: (string | null)[];
+  note?: string | null;
   exchangeRate?: number | null; amountUsd?: number | null;
   bankOperationNumber?: string | null; receiptNumber?: string | null; receiptValue?: number | null;
   approvalDocumentUrl?: string | null; receiptDocumentUrl?: string | null; approvedByName?: string | null; approvedAt?: string | null;
@@ -50,7 +51,7 @@ type P = {
 const TYPE_LABEL: any = { reserva: 'Reserva', adelanto: 'Cuota inicial', cuota_inicial: 'Cuota inicial', primera_cuota: 'Cuota 1', cuota: 'Cuota' };
 const BADGE: any = { pagado: ['#EAF7EE', '#257849'], pendiente: ['#FFF6E4', '#B45309'], vencido: ['#E7F0FE', '#1259C4'] };
 const METHODS = [
-  ['yape', 'Yape / Plin (QR)'], ['transferencia', 'Transferencia bancaria'], ['deposito', 'Depósito en banco'],
+  ['transferencia', 'Transferencia bancaria'], ['yape', 'Yape / Plin (QR)'], ['deposito', 'Depósito en banco'],
   ['cheque_gerencia', 'Cheque de gerencia'], ['tarjeta', 'Tarjeta de débito/crédito'],
   ['efectivo', 'Efectivo / oficina'], ['otro', 'Otro'],
 ];
@@ -69,6 +70,20 @@ const SALES_CHART_EXCHANGE_RATE = 3.75;
 
 function money(n: number) {
   return formatMoney(Number(n || 0));
+}
+
+function roundPaymentAmount(value: number) {
+  return Number.isFinite(value) ? Math.round((value + Number.EPSILON) * 100) / 100 : 0;
+}
+
+function paymentAmountInput(value: string) {
+  if (!value) return '';
+  const [whole, ...fraction] = value.split('.');
+  return fraction.length ? `${whole}.${fraction.join('').slice(0, 2)}` : whole;
+}
+
+function fixedPaymentAmount(value: number) {
+  return roundPaymentAmount(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function paymentReportHeader(title: string, range: string, generatedAt: string) {
@@ -480,11 +495,13 @@ export function PaymentReceiptPdf({ sale, installment, projectName }: { sale: an
   // Imagenes de sustento del pago: voucher de la operacion bancaria y boleta.
   const bankOpImage = absoluteUrl(pay?.approvalDocumentUrl);
   const receiptImage = absoluteUrl(pay?.receiptDocumentUrl);
-  const voucherImage = absoluteUrl(pay?.voucherUrl);
+  const voucherImages = Array.isArray(pay?.voucherUrls) && pay.voucherUrls.some(Boolean)
+    ? pay.voucherUrls.map((url: string, index: number) => ({ label: `Voucher ${index + 1}`, url: absoluteUrl(url) }))
+    : pay?.voucherUrl ? [{ label: 'Voucher 1', url: absoluteUrl(pay.voucherUrl) }] : [];
   const evidence: Array<{ label: string; url: string }> = [
     { label: 'Voucher de operacion bancaria', url: bankOpImage },
     { label: 'Boleta', url: receiptImage },
-    { label: 'Comprobante del pago', url: voucherImage },
+    ...voucherImages,
   ].filter((e) => !!e.url);
 
   const evidenceHtml = evidence.length
@@ -686,6 +703,8 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
   const [clients, setClients] = useState<any[]>([]);
   const [open, setOpen] = useState(false);
   const [savingPayment, setSavingPayment] = useState(false);
+  const [paymentConfirmationOpen, setPaymentConfirmationOpen] = useState(false);
+  const [updatingPayment, setUpdatingPayment] = useState<P | null>(null);
   const [lotId, setLotId] = useState(0);
   const [clientId, setClientId] = useState(0);
   const [amount, setAmount] = useState(0);
@@ -708,16 +727,20 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
     : `Pago a cuotas US$ (${extraordinaryBreakdown.count})`;
   useEffect(() => {
     if (open) {
-      setIsExtraordinary(false); setPayCurrency('USD'); setPayExchangeRate(''); setAmountSoles(0);
-      const parts = new Intl.DateTimeFormat('en', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
-      const part = (type: string) => parts.find(value => value.type === type)?.value || '';
-      setPaymentDate(`${part('year')}-${part('month')}-${part('day')}`);
+      if (!updatingPayment) {
+        setIsExtraordinary(false);
+        const parts = new Intl.DateTimeFormat('en', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+        const part = (type: string) => parts.find(value => value.type === type)?.value || '';
+        setPaymentDate(`${part('year')}-${part('month')}-${part('day')}`);
+      }
+      setPayCurrency('USD'); setPayExchangeRate(''); setAmountSoles(0);
     }
-  }, [open]);
-  const [payMethod, setPayMethod] = useState('yape');
+  }, [open, updatingPayment]);
+  const [payMethod, setPayMethod] = useState('transferencia');
   const [reference, setReference] = useState('');
-  const [voucher, setVoucher] = useState<File | null>(null);
-  const [voucherUrl, setVoucherUrl] = useState('');
+  const [voucherFiles, setVoucherFiles] = useState<Array<File | null>>([null, null, null]);
+  const [voucherPreviewUrls, setVoucherPreviewUrls] = useState<string[]>(['', '', '']);
+  const [voucherSlotCount, setVoucherSlotCount] = useState(1);
   // Datos para adjuntar durante el registro (op. bancaria como foto y boleta).
   const [regBankOp, setRegBankOp] = useState('');
   const [regBankOpFile, setRegBankOpFile] = useState<File | null>(null);
@@ -729,6 +752,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
   // Modal de historial de pagos por cliente (boton "Ver" en la tabla).
   const [historyRow, setHistoryRow] = useState<P | null>(null);
   const [historySale, setHistorySale] = useState<any>(null);
+  const [expandedHistoryInstallment, setExpandedHistoryInstallment] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const historyRequest = useRef(0);
   const [auditOpen, setAuditOpen] = useState(false);
@@ -739,6 +763,12 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
   // Resultados del buscador "Buscar cliente o lote" (lotes/clientes, con o sin venta).
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [editingPayment, setEditingPayment] = useState<P | null>(null);
+  const [editAmount, setEditAmount] = useState('');
+  const [editPaidDate, setEditPaidDate] = useState('');
+  const [editMethod, setEditMethod] = useState('otro');
+  const [editReference, setEditReference] = useState('');
+  const [editSaving, setEditSaving] = useState(false);
+  const [showFinancingColumns, setShowFinancingColumns] = useState(false);
   const [editVoucher, setEditVoucher] = useState<File | null>(null);
   const [editVoucherUrl, setEditVoucherUrl] = useState('');
   const [approvalBankOp, setApprovalBankOp] = useState('');
@@ -799,7 +829,8 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
     const nextAmount = Number(ctx?.summary?.nextAmount || 0);
     const label = String(ctx?.summary?.nextConceptLabel || '');
     const nextLabel = label.toLowerCase();
-    setAmount(nextAmount); setRegCuotaValue(nextAmount > 0 ? String(nextAmount) : '');
+    const roundedNextAmount = roundPaymentAmount(nextAmount);
+    setAmount(roundedNextAmount); setRegCuotaValue(nextAmount > 0 ? roundedNextAmount.toFixed(2) : '');
     setDueDate(String(ctx?.summary?.nextDueDate || '').slice(0, 10));
     if (nextLabel.includes('reserva')) setPayType('reserva');
     else if (nextLabel.includes('inicial')) setPayType('adelanto');
@@ -968,41 +999,164 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
     } finally { if (requestId === contextRequest.current) setPayContextLoading(false); }
   }
 
-  async function registrar() {
+  function resetPaymentEntry() {
+    contextRequest.current += 1;
+    setUpdatingPayment(null);
+    setIsExtraordinary(false); setPayCurrency('USD'); setPayExchangeRate(''); setAmountSoles(0);
+    setActiveSale(null); setLotId(0); setClientId(0); setAmount(0);
+    setDueDate(''); setNote(''); setPaymentDate(''); setPayType('reserva');
+    voucherPreviewUrls.forEach(url => { if (url.startsWith('blob:')) URL.revokeObjectURL(url); });
+    setPayMethod('transferencia'); setReference(''); setVoucherFiles([null, null, null]); setVoucherPreviewUrls(['', '', '']);
+    setVoucherSlotCount(1);
+    setPayClientSearch(''); setPaySearchPicked(false); setSearchResults([]);
+    setRegBankOp(''); setRegBankOpFile(null); setRegBankOpUrl('');
+    setRegReceiptNo(''); setRegReceiptFile(null); setRegReceiptUrl(''); setRegCuotaValue('');
+    setPayContextLoading(false);
+    setPayProjectId(lockedProjectId || 0);
+  }
+
+  function openNewPayment() {
+    resetPaymentEntry();
+    setPaymentConfirmationOpen(false);
+    setOpen(true);
+  }
+
+  async function openUpdatePayment(payment: P) {
+    if (!payCanMark) {
+      openEditPayment(payment);
+      return;
+    }
+
+    resetPaymentEntry();
+    const requestId = ++contextRequest.current;
+    setUpdatingPayment(payment);
+    setPayProjectId(Number(payment.projectId || lockedProjectId || 0));
+    setLotId(Number(payment.lotId));
+    setClientId(Number(payment.clientId || 0));
+    setPayType(payment.type);
+    setPayClientSearch(payment.lotCode || `Lote ${payment.lotId}`);
+    setPaySearchPicked(true);
+    setIsExtraordinary(!!payment.isExtraordinary);
+    const savedVoucherUrls = payment.voucherUrls?.some(Boolean)
+      ? payment.voucherUrls
+      : payment.voucherUrl ? [payment.voucherUrl] : [];
+    setVoucherSlotCount(Math.max(1, Math.min(3, savedVoucherUrls.reduce((last, url, index) => url ? index + 1 : last, 0))));
+    setPayMethod(payment.paymentMethod || 'transferencia');
+    setAmount(roundPaymentAmount(Number(payment.amountUsd ?? payment.amount)));
+    setReference(payment.reference || '');
+    setDueDate(String(payment.dueDate || '').slice(0, 10));
+    setNote(payment.note || '');
+    setRegBankOp(payment.bankOperationNumber || '');
+    setRegReceiptNo(payment.receiptNumber || '');
+    setRegCuotaValue(payment.receiptValue != null ? roundPaymentAmount(Number(payment.receiptValue)).toFixed(2) : '');
+    setPaymentDate(payment.paidAt
+      ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(payment.paidAt))
+      : '');
+    setPayContextLoading(true);
+    setOpen(true);
+
+    try {
+      const context = await api.get<any>(`/sales/lot/${payment.lotId}/history`);
+      if (requestId !== contextRequest.current) return;
+      if (context?.sale) setActiveSale(context);
+      if (context?.client?.id) {
+        setClients(current => [...current.filter(client => Number(client.id) !== Number(context.client.id)), context.client]);
+        setClientId(Number(context.client.id));
+      }
+      if (context?.lot?.id) {
+        setLots(current => [...current.filter(lot => Number(lot.id) !== Number(context.lot.id)), {
+          ...context.lot, projectId: payment.projectId, clientId: context.client?.id || payment.clientId,
+        }]);
+      }
+    } catch (error: any) {
+      if (requestId !== contextRequest.current) return;
+      toast(error.message || 'No se pudo cargar el cronograma del lote.', 'err');
+    } finally {
+      if (requestId === contextRequest.current) setPayContextLoading(false);
+    }
+  }
+
+  function closePaymentEntry() {
+    setOpen(false);
+    setPaymentConfirmationOpen(false);
+    resetPaymentEntry();
+  }
+
+  function registrar() {
     if (savingPayment || payContextLoading) return;
-    if (activeSale?.sale && !(Number(activeSale.summary?.nextAmount) > 0)) return toast('Este lote no tiene cuotas sin registrar. Revisa el historial y los pagos pendientes de aprobacion.', 'err');
-    if (!lockedProjectId && !payProjectId) return toast('Selecciona un proyecto', 'err');
+    if (!updatingPayment && activeSale?.sale && !(Number(activeSale.summary?.nextAmount) > 0)) return toast('Este lote no tiene cuotas sin registrar. Revisa el historial y los pagos pendientes de aprobacion.', 'err');
+    if (!updatingPayment && !lockedProjectId && !payProjectId) return toast('Selecciona un proyecto', 'err');
     if (!lotId) return toast('Selecciona un lote', 'err');
-    if (!clientId) return toast('Selecciona un cliente', 'err');
+    if (!updatingPayment && !clientId) return toast('Selecciona un cliente', 'err');
     if (!payType) return toast('Selecciona el tipo de pago', 'err');
     if (!payMethod) return toast('Selecciona el medio de pago', 'err');
     if (!reference.trim()) return toast('Ingresa la referencia u operacion de pago', 'err');
-    if (!voucher) return toast('Adjunta el comprobante del pago', 'err');
+    const savedVouchers = updatingPayment?.voucherUrls?.length
+      ? updatingPayment.voucherUrls
+      : updatingPayment?.voucherUrl ? [updatingPayment.voucherUrl] : [];
+    if (!voucherFiles.some(Boolean) && !savedVouchers.some(Boolean)) return toast('Adjunta al menos un voucher del pago', 'err');
     if (isExtraordinary && payCurrency === 'PEN' && !(Number(payExchangeRate) > 0)) return toast('Ingresa un tipo de cambio válido', 'err');
     if (!Number.isFinite(amount) || amount <= 0) return toast('Ingresa un monto válido', 'err');
-    if (isExtraordinary && isInitialExtraordinary && amount < pendingInitialExtraordinary) return toast('Primero debes cubrir la cuota inicial pendiente.', 'err');
-    if (!dueDate) return toast('Ingresa la fecha de vencimiento', 'err');
-    if (!note.trim()) return toast('Ingresa una nota', 'err');
+    if (!updatingPayment && isExtraordinary && isInitialExtraordinary && amount < pendingInitialExtraordinary) return toast('Primero debes cubrir la cuota inicial pendiente.', 'err');
+    if (!updatingPayment && !dueDate) return toast('Ingresa la fecha de vencimiento', 'err');
+    if (!updatingPayment && !note.trim()) return toast('Ingresa una nota', 'err');
     if (!paymentDate) return toast('Selecciona la fecha de pago', 'err');
     if (!regBankOp.trim()) return toast('Ingresa el N° de operacion bancaria', 'err');
     if (!regReceiptNo.trim()) return toast('Ingresa el N° de boleta', 'err');
-    if (!(Number(regCuotaValue) > 0)) return toast('Ingresa el valor de la cuota', 'err');
-    if (!regBankOpFile) return toast('Adjunta la foto de la operacion bancaria', 'err');
-    if (!regReceiptFile) return toast('Adjunta la foto de la boleta', 'err');
+    if (!isExtraordinary && !(Number(regCuotaValue) > 0)) return toast('Ingresa el valor de la cuota', 'err');
+    if (!regBankOpFile && !updatingPayment?.approvalDocumentUrl) return toast('Adjunta la foto de la operacion bancaria', 'err');
+    if (!regReceiptFile && !updatingPayment?.receiptDocumentUrl) return toast('Adjunta la foto de la boleta', 'err');
+    setPaymentConfirmationOpen(true);
+  }
+
+  async function confirmPaymentEntry() {
+    if (savingPayment || !paymentConfirmationOpen) return;
     setSavingPayment(true);
     try {
       const lot = lots.find((l) => l.id === Number(lotId));
-      const amountUsdFinal = !isExtraordinary ? Number(amount) : lotPaymentUsd(payCurrency === 'PEN' ? amountSoles : amount, payCurrency, Number(payExchangeRate));
-      const saved: any = await api.post('/payments', { projectId: Number(activeSale?.sale?.projectId || payProjectId || lockedProjectId || lot?.projectId), lotId: Number(lotId), clientId: clientId || lot?.clientId || undefined, agentId: lot?.agentId || undefined, type: payType, amount: amountUsdFinal, dueDate: dueDate || undefined, paymentMethod: payMethod, reference: reference || undefined, note: note || undefined, paidAt: paymentDate, isExtraordinary, exchangeRate: isExtraordinary && payCurrency === 'PEN' ? Number(payExchangeRate) : undefined, amountUsd: Number(amountUsdFinal.toFixed(2)), bankOperationNumber: regBankOp.trim() || undefined, receiptNumber: regReceiptNo.trim() || undefined, receiptValue: isExtraordinary ? amountUsdFinal : regCuotaValue ? Number(regCuotaValue) : undefined });
+      const amountUsdFinal = roundPaymentAmount(!isExtraordinary
+        ? Number(amount)
+        : lotPaymentUsd(payCurrency === 'PEN' ? amountSoles : amount, payCurrency, Number(payExchangeRate)));
+      const receiptValue = isExtraordinary ? amountUsdFinal : roundPaymentAmount(Number(regCuotaValue));
+      const savedPaymentId = updatingPayment?.id;
+      const saved: any = updatingPayment
+        ? await api.post(`/payments/edit/${updatingPayment.id}`, {
+          amount: amountUsdFinal, paidAt: paymentDate, dueDate: dueDate || undefined, note,
+          isExtraordinary,
+          paymentMethod: payMethod,
+          reference: reference.trim(), bankOperationNumber: regBankOp.trim(),
+          receiptNumber: regReceiptNo.trim(), receiptValue,
+        })
+        : await api.post('/payments', {
+          projectId: Number(activeSale?.sale?.projectId || payProjectId || lockedProjectId || lot?.projectId),
+          lotId: Number(lotId), clientId: clientId || lot?.clientId || undefined,
+          agentId: lot?.agentId || undefined, type: payType, amount: amountUsdFinal,
+          dueDate: dueDate || undefined, paymentMethod: payMethod, reference: reference || undefined,
+          note: note || undefined, paidAt: paymentDate, isExtraordinary,
+          exchangeRate: isExtraordinary && payCurrency === 'PEN' ? Number(payExchangeRate) : undefined,
+          amountUsd: amountUsdFinal, bankOperationNumber: regBankOp.trim() || undefined,
+          receiptNumber: regReceiptNo.trim() || undefined, receiptValue,
+        });
+      const paymentId = savedPaymentId || saved?.id;
+      const voucherUpload = voucherFiles.some(Boolean) ? (async () => {
+        const failures: unknown[] = [];
+        for (const [index, file] of voucherFiles.entries()) {
+          if (!file) continue;
+          try { await uploadFile(`/payments/voucher/${paymentId}/${index}`, file); }
+          catch (error) { failures.push(error); }
+        }
+        if (failures.length) throw new Error(`No se pudieron subir ${failures.length} voucher(s).`);
+      })() : null;
       const attachments = [
-        voucher ? uploadFile(`/payments/voucher/${saved?.id}`, voucher) : null,
-        regBankOpFile ? uploadFile(`/payments/approval-doc/${saved?.id}`, regBankOpFile) : null,
-        regReceiptFile ? uploadFile(`/payments/receipt-doc/${saved?.id}`, regReceiptFile) : null,
+        voucherUpload,
+        regBankOpFile ? uploadFile(`/payments/approval-doc/${paymentId}`, regBankOpFile) : null,
+        regReceiptFile ? uploadFile(`/payments/receipt-doc/${paymentId}`, regReceiptFile) : null,
       ].filter(Boolean) as Promise<any>[];
-      toast(attachments.length ? 'Pago registrado. Subiendo adjuntos...' : 'Pago registrado');
-      setOpen(false); setIsExtraordinary(false); setPayCurrency('USD'); setPayExchangeRate(''); setAmountSoles(0); setAmount(0); setDueDate(''); setNote(''); setLotId(0); setClientId(0); setPayMethod('yape'); setReference(''); setVoucher(null); setVoucherUrl('');
-      setPayClientSearch(''); setPaySearchPicked(false); setSearchResults([]); setActiveSale(null);
-      setRegBankOp(''); setRegBankOpFile(null); setRegBankOpUrl(''); setRegReceiptNo(''); setRegReceiptFile(null); setRegReceiptUrl(''); setRegCuotaValue('');
+      const actionLabel = updatingPayment ? 'Pago actualizado' : 'Pago registrado';
+      toast(attachments.length ? `${actionLabel}. Subiendo adjuntos...` : actionLabel);
+      setOpen(false);
+      setPaymentConfirmationOpen(false);
+      resetPaymentEntry();
       load();
       if (attachments.length) {
         Promise.allSettled(attachments).then((results) => {
@@ -1027,19 +1181,30 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
     if (window) { try { if (regReceiptUrl.startsWith('blob:')) URL.revokeObjectURL(regReceiptUrl); } catch { } setRegReceiptUrl(URL.createObjectURL(f)); }
   }
 
-  function pickVoucher(f?: File) {
-    if (!f) { setVoucher(null); setVoucherUrl(''); return; }
-    setVoucher(f);
-    if (window) { try { if (voucherUrl.startsWith('blob:')) URL.revokeObjectURL(voucherUrl); } catch { } setVoucherUrl(URL.createObjectURL(f)); }
+  function pickVoucher(index: number, file?: File) {
+    const previousUrl = voucherPreviewUrls[index];
+    if (previousUrl?.startsWith('blob:')) URL.revokeObjectURL(previousUrl);
+    setVoucherFiles(current => current.map((item, slot) => slot === index ? file || null : item));
+    setVoucherPreviewUrls(current => {
+      const next = [...current];
+      next[index] = file ? URL.createObjectURL(file) : '';
+      return next;
+    });
   }
 
   function openEditPayment(payment: P) {
     setEditingPayment(payment);
+    setEditAmount(roundPaymentAmount(Number(payment.amountUsd ?? payment.amount)).toFixed(2));
+    setEditPaidDate(payment.paidAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(payment.paidAt)) : '');
+    setEditMethod(payment.paymentMethod || 'otro');
+    setEditReference(payment.reference || '');
     setEditVoucher(null);
     setEditVoucherUrl(payment.voucherUrl || '');
     setApprovalBankOp(payment.bankOperationNumber || '');
     setApprovalReceiptNo(payment.receiptNumber || '');
-    setApprovalReceiptValue(payment.isExtraordinary ? String(payment.amountUsd ?? payment.amount) : payment.receiptValue != null ? String(payment.receiptValue) : '');
+    setApprovalReceiptValue(payment.isExtraordinary
+      ? roundPaymentAmount(Number(payment.amountUsd ?? payment.amount)).toFixed(2)
+      : payment.receiptValue != null ? roundPaymentAmount(Number(payment.receiptValue)).toFixed(2) : '');
     setApprovalDoc(null);
     setApprovalDocUrl(payment.approvalDocumentUrl || '');
   }
@@ -1056,19 +1221,47 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
     if (window) { try { if (approvalDocUrl.startsWith('blob:')) URL.revokeObjectURL(approvalDocUrl); } catch { } setApprovalDocUrl(URL.createObjectURL(f)); }
   }
 
+  async function persistPaymentChanges() {
+    if (!editingPayment || !payCanMark) return;
+    const value = Number(editAmount);
+    if (!Number.isFinite(value) || value <= 0) throw new Error('Ingresa un monto mayor a cero.');
+    if (editingPayment.status === 'pagado' && !editPaidDate) throw new Error('Ingresa la fecha de pago.');
+    await api.post(`/payments/edit/${editingPayment.id}`, {
+      amount: value, paidAt: editPaidDate || undefined, paymentMethod: editMethod,
+      reference: editReference, bankOperationNumber: approvalBankOp.trim(), receiptNumber: approvalReceiptNo.trim(),
+      receiptValue: !editingPayment.isExtraordinary && approvalReceiptValue ? Number(approvalReceiptValue) : undefined,
+    });
+  }
+
+  async function savePaymentChanges() {
+    if (!editingPayment || editSaving) return;
+    setEditSaving(true);
+    try {
+      await persistPaymentChanges();
+      if (editVoucher) await uploadFile(`/payments/voucher/${editingPayment.id}`, editVoucher);
+      if (approvalDoc) await uploadFile(`/payments/approval-doc/${editingPayment.id}`, approvalDoc);
+      toast('Pago actualizado');
+      setEditingPayment(null);
+      await load();
+    } catch (error: any) { toast(error.message, 'err'); }
+    finally { setEditSaving(false); }
+  }
+
   async function approvePayment() {
     const target = editingPayment;
-    if (!target) return;
+    if (!target || editSaving) return;
     if (!approvalBankOp.trim() || !approvalReceiptNo.trim() || !approvalReceiptValue) {
       return toast('Completa N° Op. Bco, N° Boleta y Valor Bol para aprobar el pago', 'err');
     }
+    setEditSaving(true);
     try {
+      await persistPaymentChanges();
       if (editVoucher) await uploadFile(`/payments/voucher/${target.id}`, editVoucher);
       if (approvalDoc) await uploadFile(`/payments/approval-doc/${target.id}`, approvalDoc);
       await api.post(`/payments/approve/${target.id}`, {
         bankOperationNumber: approvalBankOp.trim(),
         receiptNumber: approvalReceiptNo.trim(),
-        receiptValue: target.isExtraordinary ? Number(target.amountUsd ?? target.amount) : Number(approvalReceiptValue),
+        receiptValue: target.isExtraordinary ? Number(editAmount) : Number(approvalReceiptValue),
       });
       toast('Pago aprobado');
       setEditingPayment(null);
@@ -1076,6 +1269,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
       setApprovalBankOp(''); setApprovalReceiptNo(''); setApprovalReceiptValue(''); setApprovalDoc(null); setApprovalDocUrl('');
       await load();
     } catch (e: any) { toast(e.message, 'err'); }
+    finally { setEditSaving(false); }
   }
 
   async function saveEditVoucher() {
@@ -1259,9 +1453,9 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
       if (payment.status === 'pagado') acc.paid += paymentUsd(payment);
       return acc;
     }, { area: 0, sale: 0, initial: 0, installment: 0, registered: 0, paid: 0 });
-    const bodyRows = [...monthRows].sort(comparePaymentRows).map((payment) => `
+    const bodyRows = [...monthRows].sort((a, b) => a.projectNumber - b.projectNumber || a.id - b.id).map((payment) => `
       <tr>
-        <td>P${payment.id}</td>
+        <td>P${payment.projectNumber}</td>
         <td>${escapeHtml(payment.lotCode || `Lote ${payment.lotId}`)}</td>
         <td>${operationAreaOf(payment).toLocaleString('es-PE', { maximumFractionDigits: 2 })} m²</td>
         <td>${escapeHtml(payment.clientName || '-')}</td>
@@ -1378,7 +1572,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
       const ref = String(p.reference || '').toLowerCase();
       return code.includes(term) || name.includes(term) || ref.includes(term);
     });
-    return [...base].sort(comparePaymentRows);
+    return [...base].sort((a, b) => a.projectNumber - b.projectNumber || a.id - b.id);
   })();
 
   function paymentUsd(payment: P) {
@@ -1783,7 +1977,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                 </button>
               )}
               {historyView === 'client' && (
-                <button className="btn-primary !h-8 whitespace-nowrap text-xs" onClick={() => setOpen(true)}>Registrar pago</button>
+                <button className="btn-primary !h-8 whitespace-nowrap text-xs" onClick={openNewPayment}>Registrar pago</button>
               )}
             </div>
             <div className="flex w-full min-w-0 flex-col gap-2 xl:w-full xl:flex-row xl:flex-nowrap xl:items-center">
@@ -1835,7 +2029,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                 <button className="btn-outline w-full whitespace-nowrap xl:w-auto" type="button" onClick={exportMonthPdf}>Descargar PDF</button>
               ) : null}
               {historyView === 'operation' && (
-                <button className="btn-primary w-full whitespace-nowrap xl:w-auto" onClick={() => setOpen(true)}>Registrar pago</button>
+                <button className="btn-primary w-full whitespace-nowrap xl:w-auto" onClick={openNewPayment}>Registrar pago</button>
               )}
               </div>
             </div>
@@ -1848,26 +2042,64 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                 : (
                   <>
                     <p className="px-4 py-2 text-xs text-slate-400 md:hidden">Desliza la tabla hacia la derecha para ver mas columnas.</p>
-                    <table className="table-base table-head-plomo [&_th]:!px-1.5 [&_th]:!py-1 [&_th]:!text-[9px] [&_th]:!whitespace-normal [&_th]:!leading-tight [&_td]:!px-1.5 [&_td]:!py-1 [&_td]:!text-[11px]" style={{ width: '100%' }}>
+                    <div className="hidden space-y-2 p-2 lg:block 2xl:hidden">
+                      {filteredRows.map((p) => (
+                        <article key={p.id} className="min-w-0 rounded-lg border border-slate-200 bg-white p-3">
+                          <div className="flex min-w-0 items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-slate-900">{p.lotCode || `Lote ${p.lotId}`} · P{p.projectNumber}</p>
+                              <p className="truncate text-xs text-slate-500">{p.clientName || 'Sin cliente'}</p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              {st(p)}
+                              {(payCanMark || p.status === 'pendiente') && <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-[#1877F2] hover:bg-slate-50" onClick={() => openUpdatePayment(p)} title={`Actualizar pago P${p.projectNumber}`} aria-label={`Actualizar pago P${p.projectNumber}`}><FiRefreshCw size={14} /></button>}
+                              {payCanMark && p.status === 'pendiente' && <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-emerald-200 text-emerald-700 hover:bg-emerald-50" onClick={() => openEditPayment(p)} title={`Aprobar pago P${p.projectNumber}`} aria-label={`Aprobar pago P${p.projectNumber}`}><FiCheck size={14} /></button>}
+                            </div>
+                          </div>
+                          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs sm:grid-cols-3">
+                            <div className="min-w-0"><span className="text-slate-500">Tipo</span><p className="truncate font-medium capitalize">{p.conceptLabel || TYPE_LABEL[p.type] || p.type}</p></div>
+                            <div className="min-w-0"><span className="text-slate-500">Medio</span><p className="truncate capitalize">{METHOD_LABEL[p.paymentMethod || ''] || p.paymentMethod || '—'}</p></div>
+                            <div className="min-w-0"><span className="text-slate-500">Monto</span><p className="truncate font-medium tabular-nums">{usdMoney(paymentUsd(p))}</p></div>
+                            <div className="min-w-0"><span className="text-slate-500">Pagado</span><p className="truncate tabular-nums">{p.status === 'pagado' && paymentUsd(p) > 0 ? paymentHistoryUsd(paymentUsd(p), 1) : '—'}</p></div>
+                            <div className="min-w-0"><span className="text-slate-500">Fecha</span><p className="truncate">{formatDate(p.paidAt)}</p></div>
+                            <div className="min-w-0"><span className="text-slate-500">Evidencia</span><p><EvidenceButton pay={p} /></p></div>
+                            <div className="min-w-0"><span className="text-slate-500">Área</span><p className="truncate tabular-nums">{operationAreaOf(p) ? `${operationAreaOf(p).toLocaleString('es-PE', { maximumFractionDigits: 2 })} m²` : '—'}</p></div>
+                            <div className="min-w-0"><span className="text-slate-500">Precio venta</span><p className="truncate tabular-nums">{p.salePrice ? usdMoney(p.salePrice) : '—'}</p></div>
+                            <div className="min-w-0"><span className="text-slate-500">Recepciona</span><p className="truncate">{p.receivedByName || '—'}</p></div>
+                            {showFinancingColumns && <>
+                              <div className="min-w-0"><span className="text-slate-500">Inicial {displaySymbol()}</span><p className="truncate tabular-nums">{operationInitialOf(p) ? usdMoney(operationInitialOf(p)) : '—'}</p></div>
+                              <div className="min-w-0"><span className="text-slate-500">Cuota financ. {displaySymbol()}</span><p className="truncate tabular-nums">{operationFinancingCuotaOf(p) ? usdMoney(operationFinancingCuotaOf(p)) : '—'}</p></div>
+                            </>}
+                          </div>
+                        </article>
+                      ))}
+                      <div className="grid grid-cols-2 gap-2 rounded-lg bg-[#0B2F6E] p-3 text-xs font-semibold text-white sm:grid-cols-3">
+                        <span>Total: {usdMoney(totalRegistrado)}</span>
+                        <span>Pagado: {totalPagadoUsd > 0 ? paymentHistoryUsd(totalPagadoUsd, 1) : '—'}</span>
+                        <span>% Pago: {pctPago.toFixed(1)}%</span>
+                      </div>
+                    </div>
+                    <table className="table-base table-head-plomo hidden max-lg:table max-lg:min-w-[1250px] 2xl:table [&_th]:!px-1.5 [&_th]:!py-1 [&_th]:!text-[9px] [&_th]:!whitespace-normal [&_th]:!leading-tight [&_td]:!px-1.5 [&_td]:!py-1 [&_td]:!text-[11px]" style={{ width: '100%', ...(showFinancingColumns ? { minWidth: 1600 } : {}) }}>
                       <thead><tr>
                         <th className="th-base">Id</th><th className="th-base">Lote</th><th className="th-base">Área m²</th><th className="th-base">Cliente</th>
-                        <th className="th-base">Precio venta</th><th className="th-base">Tipo de pago</th>
-                        <th className="th-base whitespace-nowrap">Inicial {displaySymbol()}</th><th className="th-base whitespace-nowrap">Cuota Financ. {displaySymbol()}</th>
+                        <th className="th-base">Precio venta</th><th className="th-base"><button type="button" className="inline-flex items-center gap-1 text-left font-inherit hover:underline" aria-expanded={showFinancingColumns} title={showFinancingColumns ? 'Ocultar inicial y cuota de financiamiento' : 'Mostrar inicial y cuota de financiamiento'} onClick={() => setShowFinancingColumns(current => !current)}>Tipo de pago <span aria-hidden="true">{showFinancingColumns ? '-' : '+'}</span></button></th>
+                        {showFinancingColumns && <><th className="th-base whitespace-nowrap">Inicial {displaySymbol()}</th><th className="th-base whitespace-nowrap">Cuota Financ. {displaySymbol()}</th></>}
                         <th className="th-base">Medio de pago</th><th className="th-base">Evidencia</th><th className="th-base">Monto registrado</th><th className="th-base">Pagado {displaySymbol()}</th>
                         <th className="th-base">Estado</th><th className="th-base">Pagado</th>
                         <th className="th-base">Recepciona pago</th>
+                        <th className="th-base whitespace-nowrap">Acciones</th>
                       </tr></thead>
                       <tbody className="divide-y divide-slate-100">
                         {filteredRows.map((p) => (
                           <tr key={p.id}>
-                            <td className="td-base !px-1.5 !py-1 !text-[11px] text-slate-400">P{p.id}</td>
+                            <td className="td-base !px-1.5 !py-1 !text-[11px] text-slate-400">P{p.projectNumber}</td>
                             <td className="td-base !px-1.5 !py-1 !text-[11px] font-medium">{p.lotCode || `Lote ${p.lotId}`}</td>
                             <td className="td-base !px-1.5 !py-1 !text-[11px] tabular-nums">{operationAreaOf(p) ? `${operationAreaOf(p).toLocaleString('es-PE', { maximumFractionDigits: 2 })} m²` : '—'}</td>
                             <td className="td-base !px-1.5 !py-1 !text-[11px]">{p.clientName || '—'}</td>
                             <td className="td-base !px-1.5 !py-1 !text-[11px]">{p.salePrice ? usdMoney(p.salePrice) : '—'}</td>
                             <td className="td-base !px-1.5 !py-1 !text-[11px] capitalize">{p.conceptLabel || TYPE_LABEL[p.type] || p.type}</td>
-                            <td className="td-base !px-1.5 !py-1 !text-[11px] tabular-nums">{operationInitialOf(p) ? usdMoney(operationInitialOf(p)) : '—'}</td>
-                            <td className="td-base !px-1.5 !py-1 !text-[11px] tabular-nums">{operationFinancingCuotaOf(p) ? usdMoney(operationFinancingCuotaOf(p)) : '—'}</td>
+                            {showFinancingColumns && <td className="td-base !px-1.5 !py-1 !text-[11px] tabular-nums">{operationInitialOf(p) ? usdMoney(operationInitialOf(p)) : '—'}</td>}
+                            {showFinancingColumns && <td className="td-base !px-1.5 !py-1 !text-[11px] tabular-nums">{operationFinancingCuotaOf(p) ? usdMoney(operationFinancingCuotaOf(p)) : '—'}</td>}
                             <td className="td-base !px-1.5 !py-1 !text-[11px] capitalize">{METHOD_LABEL[p.paymentMethod || ''] || p.paymentMethod || '—'}</td>
                             <td className="td-base !px-1.5 !py-1 !text-[11px]"><EvidenceButton pay={p} /></td>
                             <td className="td-base !px-1.5 !py-1 !text-[11px] font-medium">{usdMoney(paymentUsd(p))}</td>
@@ -1879,30 +2111,27 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                             <td className="td-base !px-1.5 !py-1 !text-[11px]">
                               <div className="flex flex-col items-start gap-0.5">
                                 {st(p)}
-                                {p.status === 'pendiente' && (
-                                  <button
-                                    type="button"
-                                    className="row-action row-action--primary !h-5 !text-[9px] !py-0 !px-1.5"
-                                    onClick={() => openEditPayment(p)}
-                                    title={payCanMark ? 'Aprobar o editar este pago' : 'Editar este pago'}
-                                  >
-                                    <FiEdit3 size={11} /> {payCanMark ? 'Aprobar' : 'Editar'}
-                                  </button>
-                                )}
+
                               </div>
                             </td>
                             <td className="td-base !px-1.5 !py-1 !text-[11px]">{formatDate(p.paidAt)}</td>
-                            <td className="td-base !px-1.5 !py-1 !text-[11px]">{p.receivedByName || '—'}</td>
+                            <td className="td-base !px-1.5 !py-1 !text-[11px]">{p.receivedByName || '-'}</td>
+                            <td className="td-base !px-1.5 !py-1 whitespace-nowrap">
+                              {(payCanMark || p.status === 'pendiente') && <div className="flex items-center gap-1">
+                                <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-[#1877F2] hover:bg-slate-50" onClick={() => openUpdatePayment(p)} title={`Actualizar pago P${p.projectNumber}`} aria-label={`Actualizar pago P${p.projectNumber}`}><FiRefreshCw size={14} /></button>
+                                {payCanMark && p.status === 'pendiente' && <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-emerald-200 text-emerald-700 hover:bg-emerald-50" onClick={() => openEditPayment(p)} title={`Aprobar pago P${p.projectNumber}`} aria-label={`Aprobar pago P${p.projectNumber}`}><FiCheck size={14} /></button>}
+                              </div>}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
                       <tfoot>
                         <tr style={{ background: '#0B2F6E' }}>
                           <td className="td-base !px-1.5 !py-1 !text-[11px] font-bold text-white" colSpan={2}>Totales ({filteredRows.length})</td>
-                          <td className="td-base !px-1.5 !py-1 !text-[11px]" colSpan={8}></td>
+                          <td className="td-base !px-1.5 !py-1 !text-[11px]" colSpan={showFinancingColumns ? 8 : 6}></td>
                           <td className="td-base !px-1.5 !py-1 !text-[11px] font-bold text-white">{usdMoney(totalRegistrado)}</td>
                           <td className="td-base !px-1.5 !py-1 !text-[11px] font-bold text-white">{totalPagadoUsd > 0 ? paymentHistoryUsd(totalPagadoUsd, 1) : '—'}</td>
-                          <td className="td-base !px-1.5 !py-1 !text-[11px] font-bold text-white" colSpan={3} style={{ background: '#16A34A' }}>% Pago: {pctPago.toFixed(1)}%</td>
+                          <td className="td-base !px-1.5 !py-1 !text-[11px] font-bold text-white" colSpan={4} style={{ background: '#16A34A' }}>% Pago: {pctPago.toFixed(1)}%</td>
                         </tr>
                       </tfoot>
                     </table>
@@ -1988,15 +2217,15 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
       </div>
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px]" onClick={() => setOpen(false)} />
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px]" onClick={closePaymentEntry} />
           <div className="relative bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
             {/* Cabecera */}
             <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: '#EEF0F2', background: 'linear-gradient(135deg, #F8FAFF 0%, #FFFFFF 100%)' }}>
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: '#1877F2' }}>Pagos de lotes</p>
-                <h3 className="font-semibold" style={{ fontSize: 17 }}>Registrar pago</h3>
+                <h3 className="font-semibold" style={{ fontSize: 17 }}>{updatingPayment ? `Actualizar pago P${updatingPayment.projectNumber}` : 'Registrar pago'}</h3>
               </div>
-              <button type="button" className="grid h-8 w-8 place-items-center rounded-lg border bg-white text-slate-400 hover:text-slate-600 hover:bg-slate-50" style={{ borderColor: '#E5E7EB' }} onClick={() => setOpen(false)} aria-label="Cerrar">✕</button>
+              <button type="button" className="grid h-8 w-8 place-items-center rounded-lg border bg-white text-slate-400 hover:text-slate-600 hover:bg-slate-50" style={{ borderColor: '#E5E7EB' }} onClick={closePaymentEntry} aria-label="Cerrar">✕</button>
             </div>
 
             {/* Cuerpo */}
@@ -2088,7 +2317,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                         {/* Aviso de coherencia: si el monto capturado no cuadra con la
                           cuota que toca, el saldo quedaria descuadrado. */}
                         {Number(activeSale.summary?.nextAmount || 0) > 0
-                          && !isExtraordinary && Math.abs(Number(amount || 0) - Number(activeSale.summary.nextAmount)) > 0.01 && (
+                          && !updatingPayment && !isExtraordinary && Math.abs(Number(amount || 0) - Number(activeSale.summary.nextAmount)) > 0.01 && (
                             <p className="mt-2 rounded-md px-2 py-1 text-[11px] font-semibold" style={{ background: '#FFF6E4', color: '#B45309' }}>
                               El monto capturado ({usdMoney(amount)}) no coincide con la cuota que le toca ({usdMoney(activeSale.summary.nextAmount)}). El pago debe cubrir la cuota que corresponde.
                             </p>
@@ -2157,6 +2386,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                 <Field label="Proyecto">
                   <Select
                     value={payProjectId}
+                    disabled={!!updatingPayment}
                     onChange={(v) => { contextRequest.current += 1; clearPaymentContext(); setPayProjectId(Number(v)); setLotId(0); setPaySearchPicked(false); setPayClientSearch(''); }}
                     options={[{ value: 0, label: 'Selecciona el proyecto…' }, ...payProjects.map((pr: any) => ({ value: pr.id, label: pr.name }))]}
                   />
@@ -2166,15 +2396,16 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                 <Field label="Lote">
                   <Select
                     value={lotId}
+                    disabled={!!updatingPayment}
                     onChange={(v) => selectLot(Number(v))}
                     options={[{ value: 0, label: payProjectId ? 'Selecciona el lote…' : 'Primero elige un proyecto' }, ...availableLots.map((l: any) => ({ value: l.id, label: String(l.code) }))]}
                   />
                 </Field>
                 <Field label="Cliente">
-                  <Select value={clientId} onChange={(v) => setClientId(Number(v))} options={[{ value: 0, label: '— Sin asignar —' }, ...clients.map((c: any) => ({ value: c.id, label: (c.fullName || c.full_name || '— Sin nombre —') }))]} />
+                  <Select value={clientId} disabled={!!updatingPayment} onChange={(v) => setClientId(Number(v))} options={[{ value: 0, label: '— Sin asignar —' }, ...clients.map((c: any) => ({ value: c.id, label: (c.fullName || c.full_name || '— Sin nombre —') }))]} />
                 </Field>
                 <Field label="Tipo de pago">
-                  <Select value={payType} onChange={(value) => { setPayType(value); if (value === 'reserva' || value === 'adelanto') { setIsExtraordinary(false); setPayCurrency('USD'); setPayExchangeRate(''); setAmountSoles(0); setAmount(cuotaAmount); } }} options={[{ value: 'reserva', label: 'Reserva' }, { value: 'adelanto', label: 'Cuota inicial' }, { value: 'primera_cuota', label: 'Cuota normal' }, { value: 'cuota', label: 'Cuota' }]} />
+                  <Select value={payType} disabled={!!updatingPayment} onChange={(value) => { setPayType(value); if (value === 'reserva' || value === 'adelanto') { setIsExtraordinary(false); setPayCurrency('USD'); setPayExchangeRate(''); setAmountSoles(0); setAmount(cuotaAmount); } }} options={[{ value: 'reserva', label: 'Reserva' }, { value: 'adelanto', label: 'Cuota inicial' }, { value: 'primera_cuota', label: 'Cuota normal' }, { value: 'cuota', label: 'Cuota' }]} />
                   <p className="mt-1 text-[11px]" style={{ color: MUTED }}>
                     {payType === 'reserva'
                       ? 'Reserva: se descuenta del saldo de la venta y va antes de la cuota inicial.'
@@ -2193,33 +2424,49 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                 <input className="input" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Ej: YAP-48592910 / 0293-4521-1000" />
               </Field>
               <Field label="Comprobante (baucher o captura)">
-                <div className="grid grid-cols-3 items-center gap-1 sm:gap-2">
-                  <label className="btn-neutral min-w-0 cursor-pointer whitespace-nowrap !px-1 !text-[10px] sm:!px-3 sm:!text-xs !gap-1 [&>svg]:shrink-0">
-                    <FiUpload /> <input type="file" accept="image/*" className="hidden" onChange={(e) => { pickVoucher(e.target.files?.[0]); e.target.value = ''; }} /> Subir imagen
-                  </label>
-                  <label className="btn-neutral min-w-0 cursor-pointer whitespace-nowrap !px-1 !text-[10px] sm:!px-3 sm:!text-xs !gap-1 [&>svg]:shrink-0">
-                    <FiCamera /> <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { pickVoucher(e.target.files?.[0]); e.target.value = ''; }} /> Tomar foto
-                  </label>
-                  <button type="button" className={`btn-neutral min-w-0 whitespace-nowrap !px-1 !text-[9px] sm:!px-3 sm:!text-xs ${isExtraordinary ? '!border-emerald-500 !bg-emerald-100 !text-emerald-800' : ''}`} aria-pressed={isExtraordinary} disabled={payContextLoading || !activeSale?.sale || (!activeSale.summary?.nextInstallmentNo && !['adelanto', 'cuota_inicial'].includes(payType)) || savingPayment} onClick={() => { setIsExtraordinary(!isExtraordinary); setPayCurrency('USD'); setPayExchangeRate(''); setAmountSoles(0); setAmount(isInitialExtraordinary ? pendingInitialExtraordinary : cuotaAmount); if (!isInitialExtraordinary) setPayType('cuota'); }}>I.extrordinario</button>
-                  {voucherUrl && (
-                    <div className="col-span-3 flex items-center gap-2">
-                      <img src={voucherUrl} alt="Voucher" className="w-20 h-20 rounded-lg object-cover border shadow-sm" />
-                      <button type="button" className="text-xs text-red-500 hover:underline" onClick={() => setVoucherUrl('')}>Quitar</button>
+                {Array.from({ length: voucherSlotCount }, (_, index) => {
+                  const savedUrls = updatingPayment?.voucherUrls?.some(Boolean)
+                    ? updatingPayment.voucherUrls
+                    : updatingPayment?.voucherUrl ? [updatingPayment.voucherUrl] : [];
+                  const currentUrl = voucherPreviewUrls[index] || savedUrls[index] || '';
+                  const canAddVoucher = index === voucherSlotCount - 1 && voucherSlotCount < 3;
+                  return <div key={index} className={index > 0 ? 'mt-2' : undefined}>
+                    <div className="flex min-w-0 flex-nowrap items-center justify-between gap-1.5">
+                      <div className="flex min-w-0 flex-nowrap items-center gap-1">
+                        {index > 0 && <span className="shrink-0 text-[10px] font-medium text-slate-500">{index + 1}.</span>}
+                        <label className="btn-neutral inline-flex h-8 min-w-0 shrink cursor-pointer items-center justify-center gap-1 whitespace-nowrap !px-2 !text-[10px]">
+                          <FiUpload /> Subir
+                          <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => { pickVoucher(index, e.target.files?.[0]); e.target.value = ''; }} />
+                        </label>
+                        <label className="btn-neutral inline-flex h-8 min-w-0 shrink cursor-pointer items-center justify-center gap-1 whitespace-nowrap !px-2 !text-[10px]">
+                          <FiCamera /> Foto
+                          <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { pickVoucher(index, e.target.files?.[0]); e.target.value = ''; }} />
+                        </label>
+                        {canAddVoucher && <button type="button" aria-label="Agregar otro voucher" title="Agregar otro voucher" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-300 text-slate-600 hover:bg-slate-50" onClick={() => setVoucherSlotCount(count => Math.min(3, count + 1))}><FiPlus className="h-3.5 w-3.5" /></button>}
+                      </div>
+                      {index === 0 && <button type="button" className={`btn-neutral min-w-0 shrink-0 whitespace-nowrap !px-2 !text-[10px] ${isExtraordinary ? '!border-emerald-500 !bg-emerald-100 !text-emerald-800' : ''}`} aria-pressed={isExtraordinary} disabled={payContextLoading || !activeSale?.sale || (!updatingPayment && !activeSale.summary?.nextInstallmentNo && !['adelanto', 'cuota_inicial'].includes(payType)) || savingPayment} onClick={() => { setIsExtraordinary(!isExtraordinary); setPayCurrency('USD'); setPayExchangeRate(''); setAmountSoles(0); if (!updatingPayment) { setAmount(isInitialExtraordinary ? pendingInitialExtraordinary : cuotaAmount); if (!isInitialExtraordinary) setPayType('cuota'); } }}>Pago extraordinario</button>}
                     </div>
-                  )}
-                </div>
+                    {currentUrl && <div className="mt-1 flex min-w-0 items-center gap-2">
+                      {voucherFiles[index]?.type.startsWith('image/') && <img src={currentUrl} alt={`Voucher ${index + 1}`} className="h-9 w-9 shrink-0 rounded border object-cover" />}
+                      <a href={currentUrl} target="_blank" rel="noreferrer" className="truncate text-[10px] text-[#1877F2] underline">
+                        {voucherFiles[index]?.name || (savedUrls[index] ? `Ver voucher ${index + 1} guardado` : '')}
+                      </a>
+                      {voucherFiles[index] && <button type="button" className="shrink-0 text-[10px] text-red-500 hover:underline" onClick={() => pickVoucher(index)}>Quitar</button>}
+                    </div>}
+                  </div>;
+                })}
               </Field>
               {isExtraordinary ? <>
               <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
                 <Field label="Moneda del pago">
-                  <Select value={payCurrency} onChange={(value) => { setPayCurrency(value); setAmountSoles(Math.round(amount * Number(payExchangeRate || 0) * 100) / 100); if (value === 'PEN' && !(Number(payExchangeRate) > 0)) setAmount(0); }} options={[{ value: 'USD', label: 'Dólares (US$)' }, { value: 'PEN', label: 'Soles (S/)' }]} />
+                  <Select value={payCurrency} onChange={(value) => { setPayCurrency(value); setAmountSoles(roundPaymentAmount(amount * Number(payExchangeRate || 0))); if (value === 'PEN' && !(Number(payExchangeRate) > 0)) setAmount(0); }} options={[{ value: 'USD', label: 'Dólares (US$)' }, { value: 'PEN', label: 'Soles (S/)' }]} />
                 </Field>
                 <Field label="Vence"><input type="date" className="input min-w-0" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></Field>
                 {payCurrency === 'PEN' && <Field label="Tipo de cambio (S/ por US$)">
                   <input type="number" min="0.000001" step="0.000001" className="input" value={payExchangeRate} onChange={(e) => { const rate = e.target.value; setPayExchangeRate(rate); setAmount(lotPaymentUsd(amountSoles, 'PEN', Number(rate))); }} />
                 </Field>}
                 <Field label={payCurrency === 'PEN' ? 'Pago a realizar S/' : 'Monto a pagar US$'}>
-                  <input type="number" step="0.01" min="0.01" className="input tabular-nums" value={(payCurrency === 'PEN' ? amountSoles : amount) || ''} onChange={(e) => { const value = Number(e.target.value || 0); if (payCurrency === 'PEN') { setAmountSoles(value); setAmount(lotPaymentUsd(value, 'PEN', Number(payExchangeRate))); } else setAmount(lotPaymentUsd(value, 'USD', 0)); }} />
+                  <input type="number" step="0.01" min="0.01" className="input tabular-nums" value={(payCurrency === 'PEN' ? amountSoles : amount) || ''} onChange={(e) => { const value = roundPaymentAmount(Number(e.target.value || 0)); if (payCurrency === 'PEN') { setAmountSoles(value); setAmount(lotPaymentUsd(value, 'PEN', Number(payExchangeRate))); } else setAmount(lotPaymentUsd(value, 'USD', 0)); }} />
                 </Field>
                 {payCurrency === 'PEN' && <Field label="Pago a realizar US$"><input className="input tabular-nums" readOnly value={usdMoney(amount)} /></Field>}
               </div>
@@ -2231,7 +2478,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                 <Field label="Monto US$">
                   <div className="relative">
                     <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold" style={{ color: GREEN }}>US$</span>
-                    <input type="number" step="0.01" min="0.01" className="input !pl-12 tabular-nums" readOnly={!!activeSale?.sale && !!activeSale.summary?.nextInstallmentNo} value={amount || ''} onChange={(e) => setAmount(Number(e.target.value || 0))} />
+                    <input type="number" step="0.01" min="0.01" className="input !pl-12 tabular-nums" readOnly={!updatingPayment && !!activeSale?.sale && !!activeSale.summary?.nextInstallmentNo} value={amount || ''} onChange={(e) => setAmount(roundPaymentAmount(Number(e.target.value || 0)))} />
                   </div>
                 </Field>
                 <Field label="Vence"><input type="date" className="input min-w-0" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></Field>
@@ -2256,9 +2503,9 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                 <Field label={isExtraordinary ? isInitialExtraordinary ? 'P. inicial' : `Valor cuotas (${extraordinaryBreakdown.count})` : "Valor de la cuota US$"}>
                   <div className="relative">
                     {!isExtraordinary && <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold" style={{ color: GREEN }}>US$</span>}
-                    <input type="number" step="0.01" className="input !pl-12 tabular-nums" readOnly={isExtraordinary && !!activeSale?.sale} value={isExtraordinary ? extraordinaryBreakdown.installments : regCuotaValue} onChange={(e) => setRegCuotaValue(e.target.value)} placeholder="Se llena segun la cuota que le toca" />
+                    <input type="number" step="0.01" className="input !pl-12 tabular-nums" readOnly={isExtraordinary && !!activeSale?.sale} value={isExtraordinary ? extraordinaryBreakdown.installments : regCuotaValue} onChange={(e) => setRegCuotaValue(paymentAmountInput(e.target.value))} placeholder="Se llena segun la cuota que le toca" />
                   </div>
-                  {!(isExtraordinary && isInitialExtraordinary) && <p className="mt-1 text-[10px]" style={{ color: MUTED }}>{isExtraordinary ? `Cubre ${extraordinaryBreakdown.overdueCount ? `${extraordinaryBreakdown.overduePaid}/${extraordinaryBreakdown.overdueCount} cuotas en mora y ` : ""}${extraordinaryBreakdown.count - extraordinaryBreakdown.overduePaid} cuota normal. El excedente reduce las ultimas cuotas de abajo hacia arriba.` : `Se autocompleta con la cuota del cronograma. Actual: ${usdMoney(regCuotaValue ? Number(regCuotaValue) : 0)}`}</p>}
+                  {!isExtraordinary && <p className="mt-1 text-[10px]" style={{ color: MUTED }}>Se autocompleta con la cuota del cronograma. Actual: {usdMoney(regCuotaValue ? Number(regCuotaValue) : 0)}</p>}
                 </Field>
                 {isExtraordinary && <Field label="P. extraordinario"><input className="input tabular-nums font-semibold text-emerald-700" readOnly value={usdMoney(extraordinaryAmount)} /></Field>}
                 </div>
@@ -2276,6 +2523,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                         <button type="button" className="text-xs text-red-500 hover:underline" onClick={() => pickRegBankOp(undefined)}>Quitar</button>
                       </div>
                     )}
+                    {updatingPayment?.approvalDocumentUrl && !regBankOpFile && <a href={updatingPayment.approvalDocumentUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#1877F2] hover:underline">Ver imagen guardada</a>}
                   </div>
                 </Field>
                 <Field label="Adj. boleta (foto)">
@@ -2292,6 +2540,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                         <button type="button" className="text-xs text-red-500 hover:underline" onClick={() => pickRegReceipt(undefined)}>Quitar</button>
                       </div>
                     )}
+                    {updatingPayment?.receiptDocumentUrl && !regReceiptFile && <a href={updatingPayment.receiptDocumentUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#1877F2] hover:underline">Ver imagen guardada</a>}
                   </div>
                 </Field>
               </div>
@@ -2299,8 +2548,41 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
 
             {/* Pie: agentes y gerentes solo guardan; el admin ademas aprueba. */}
             <div className="flex flex-wrap items-center justify-end gap-2 border-t bg-canvas px-6 py-4" style={{ borderColor: '#EEF0F2' }}>
-              <button className="btn-neutral" onClick={() => setOpen(false)} disabled={savingPayment}>Cancelar</button>
-              <button className="btn-primary" onClick={registrar} disabled={savingPayment || payContextLoading}>{savingPayment ? 'Guardando...' : 'Guardar pago'}</button>
+              <button className="btn-neutral" onClick={closePaymentEntry} disabled={savingPayment}>Cancelar</button>
+              <button className="btn-primary" onClick={registrar} disabled={savingPayment || payContextLoading}>{updatingPayment ? 'Revisar actualización' : 'Revisar pago'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {paymentConfirmationOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/60" onClick={() => !savingPayment && setPaymentConfirmationOpen(false)} />
+          <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-4">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[#1877F2]">Pagos de lotes</p>
+              <h3 className="mt-1 text-lg font-semibold">{updatingPayment ? 'Confirmar actualización' : 'Confirmar pago'}</h3>
+              <p className="mt-1 text-sm text-slate-500">
+                {updatingPayment ? 'Se reemplazarán los datos del pago existente.' : 'Revisa los datos antes de registrar el pago.'}
+              </p>
+            </div>
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Lote</span><strong>{updatingPayment?.lotCode || lots.find(item => Number(item.id) === Number(lotId))?.code || `Lote ${lotId}`}</strong></div>
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Tipo</span><strong>{TYPE_LABEL[payType] || updatingPayment?.conceptLabel || payType}</strong></div>
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Monto</span><strong>
+                {isExtraordinary && payCurrency === 'PEN'
+                  ? `S/ ${fixedPaymentAmount(amountSoles)} · US$ ${fixedPaymentAmount(amount)}`
+                  : `US$ ${fixedPaymentAmount(amount)}`}
+              </strong></div>
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Fecha de pago</span><strong>{formatDate(paymentDate)}</strong></div>
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Medio</span><strong>{METHOD_LABEL[payMethod] || payMethod}</strong></div>
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Referencia</span><strong className="max-w-[65%] break-all text-right">{reference}</strong></div>
+            </div>
+            {updatingPayment && <p className="mt-3 text-xs text-amber-700">Este cambio actualizará el pago P{updatingPayment.projectNumber}; no generará un pago duplicado.</p>}
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" className="btn-neutral" onClick={() => setPaymentConfirmationOpen(false)} disabled={savingPayment}>Volver</button>
+              <button type="button" className="btn-primary" onClick={confirmPaymentEntry} disabled={savingPayment}>
+                {savingPayment ? 'Guardando...' : updatingPayment ? 'Confirmar actualización' : 'Confirmar pago'}
+              </button>
             </div>
           </div>
         </div>
@@ -2377,7 +2659,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
           <div className="relative max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
             <div className="mb-5 flex items-start justify-between gap-3">
               <div>
-                <h3 className="font-semibold" style={{ fontSize: 17 }}>Editar pago pendiente</h3>
+                <h3 className="font-semibold" style={{ fontSize: 17 }}>{payCanMark && editingPayment.status === 'pendiente' ? 'Revisar pago' : 'Actualizar pago'} P{editingPayment.projectNumber}</h3>
                 <p className="mt-1 text-sm text-slate-500">Lote {editingPayment.lotCode || editingPayment.lotId} - {show(editingPayment.amount)}</p>
               </div>
               <button type="button" className="grid h-9 w-9 place-items-center rounded-md border text-slate-500" style={{ borderColor: BORDER }} onClick={() => setEditingPayment(null)} aria-label="Cerrar">
@@ -2391,6 +2673,14 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
               <MiniMetric label="Estado" value={editingPayment.status} color={editingPayment.status === 'pagado' ? GREEN : AMBER} />
               <MiniMetric label="Vence" value={formatDate(editingPayment.dueDate)} />
             </div>
+
+            <p className="mb-4 text-xs text-slate-500">Recepciona pago: <span className="font-semibold">{editingPayment.receivedByName || '-'}</span></p>
+            {payCanMark && <div className="mb-4 grid grid-cols-2 gap-3">
+              <Field label="Monto del pago (US$)"><input type="number" min="0.01" step="0.01" className="input" value={editAmount} onChange={event => setEditAmount(paymentAmountInput(event.target.value))} /></Field>
+              <Field label="Fecha de pago"><input type="date" className="input" value={editPaidDate} onChange={event => setEditPaidDate(event.target.value)} /></Field>
+              <Field label="Medio de pago"><Select value={editMethod} onChange={setEditMethod} options={METHODS.map(([value, label]) => ({ value, label }))} /></Field>
+              <Field label="Referencia"><input className="input" maxLength={100} value={editReference} onChange={event => setEditReference(event.target.value)} /></Field>
+            </div>}
 
             <Field label="Voucher">
               <div className="flex flex-wrap items-center gap-2">
@@ -2407,7 +2697,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
 
             {payCanMark && (
               <div className="mt-4 space-y-3 rounded-lg border p-3" style={{ borderColor: BORDER, background: '#FAFBFC' }}>
-                <p className="text-xs font-semibold" style={{ color: '#B45309' }}>Estos campos se llenan para aprobar el pago</p>
+                <p className="text-xs font-semibold" style={{ color: '#B45309' }}>Datos del comprobante</p>
                 {editingPayment.receiptDocumentUrl && (
                   <div>
                     <p className="mb-1 text-xs font-semibold" style={{ color: MUTED }}>Boleta adjuntada por el vendedor</p>
@@ -2421,7 +2711,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                   <Field label="N° Boleta"><input className="input" value={approvalReceiptNo} onChange={(e) => setApprovalReceiptNo(e.target.value)} /></Field>
                 </div>
                 <div className={editingPayment.isExtraordinary ? 'grid grid-cols-3 items-start gap-2 [&>*]:min-w-0 [&_label]:!text-[10px] sm:[&_label]:!text-xs [&_input]:min-w-0 [&_input]:!px-2 [&_input]:!text-xs' : undefined}>
-                  <Field label={editingPayment.isExtraordinary ? 'Valor de boleta' : 'Valor Bol'}><input type="number" step="0.01" className="input" readOnly={!!editingPayment.isExtraordinary} value={approvalReceiptValue} onChange={(e) => setApprovalReceiptValue(e.target.value)} /></Field>
+                  <Field label={editingPayment.isExtraordinary ? 'Valor de boleta' : 'Valor Bol'}><input type="number" step="0.01" className="input" readOnly={!!editingPayment.isExtraordinary} value={approvalReceiptValue} onChange={(e) => setApprovalReceiptValue(paymentAmountInput(e.target.value))} /></Field>
                   {editingPayment.isExtraordinary && <>
                     <Field label={editingPayment.concept === 'cuota_inicial' || ['adelanto', 'cuota_inicial'].includes(editingPayment.type) ? 'P. inicial' : `Valor cuotas (${savedPaymentInstallmentCount(editingPayment)})`}><input className="input tabular-nums" readOnly value={savedPaymentBreakdown(editingPayment) ? usdMoney(savedPaymentBreakdown(editingPayment)!.installments) : 'Sin detalle'} /></Field>
                     <Field label="P. extraordinario"><input className="input tabular-nums text-emerald-700" readOnly value={savedPaymentBreakdown(editingPayment) ? usdMoney(savedPaymentBreakdown(editingPayment)!.extraordinary) : 'Sin detalle'} /></Field>
@@ -2441,8 +2731,8 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
 
             <div className="flex flex-wrap justify-end gap-2 border-t pt-4" style={{ borderColor: BORDER }}>
               <button className="btn-neutral" onClick={() => setEditingPayment(null)}>Cancelar</button>
-              <button className="btn-secondary" onClick={saveEditVoucher} disabled={!editVoucher}>Guardar voucher</button>
-              {payCanMark && <button className="btn-primary" onClick={approvePayment}>Aprobar Pago</button>}
+              {payCanMark ? <button className="btn-secondary" onClick={savePaymentChanges} disabled={editSaving}>{editSaving ? 'Guardando...' : 'Guardar cambios'}</button> : <button className="btn-secondary" onClick={saveEditVoucher} disabled={!editVoucher}>Guardar voucher</button>}
+              {payCanMark && editingPayment.status === 'pendiente' && <button className="btn-primary" onClick={approvePayment} disabled={editSaving}>Aprobar Pago</button>}
             </div>
           </div>
         </div>
@@ -2517,7 +2807,39 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                 </div>
 
                 {historyLedgerTotals.unappliedAmount > 0 && <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Los pagos superan el saldo del cronograma en {showUsd(historyLedgerTotals.unappliedAmount)}. Ese excedente se conserva en los pagos registrados y no genera un saldo negativo.</p>}
-                <div className="overflow-auto rounded-lg border border-slate-200">
+                <div className="overflow-hidden rounded-lg border border-slate-200 md:hidden">
+                  <table className="w-full text-[10px]">
+                    <thead className="bg-[#52728F] text-white"><tr>
+                      <th className="px-1 py-2 text-left">Concepto</th><th className="px-1 py-2 text-left">Vence</th>
+                      <th className="px-1 py-2 text-right">Cuota del mes</th><th className="px-1 py-2 text-left">Estado</th>
+                    </tr></thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {historyLedger.map((row, index) => {
+                        const rowKey = `${historySale.sale?.id || ''}-${row.id || index}`;
+                        const isOpen = expandedHistoryInstallment === rowKey;
+                        const status = row.reduced ? 'Reducida' : row.paid ? 'Pagado' : row.overdue ? 'Vencido' : 'Pendiente';
+                        return <Fragment key={rowKey}>
+                          <tr className="cursor-pointer" onClick={() => setExpandedHistoryInstallment(isOpen ? null : rowKey)}>
+                            <td className="px-1 py-2 font-semibold"><button type="button" className="text-left" aria-expanded={isOpen} aria-label={`${isOpen ? 'Ocultar' : 'Ver'} detalle de ${row.conceptLabel || `Cuota ${row.installmentNo}`}`}>{isOpen ? '▾' : '▸'} {row.conceptLabel || (row.installmentNo ? `Cuota ${row.installmentNo}` : TYPE_LABEL[row.type] || 'Pago')}</button></td>
+                            <td className="px-1 py-2 whitespace-nowrap">{formatClientHistoryDate(row.dueDate)}</td>
+                            <td className="px-1 py-2 text-right tabular-nums whitespace-nowrap">{showUsd(row.monthlyInstallment)}</td>
+                            <td className="px-1 py-2">{status}</td>
+                          </tr>
+                          {isOpen && <tr><td colSpan={4} className="bg-slate-50 px-3 py-3">
+                            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+                              {([['Saldo inicial', index === 0 ? showUsd(historySale.sale?.salePrice || 0) : row.openingBalance == null ? '-' : showUsd(row.openingBalance)], ['Pago realizado', row.realizedPayment > 0 ? showUsd(row.realizedPayment) : '-'], ['Amortización de capital', index === 0 ? showUsd(row.monthlyInstallment) : row.capitalAmortization == null ? '-' : showUsd(row.capitalAmortization)], ['Interés', row.interest == null ? '-' : showUsd(row.interest)], ['Amortización extraordinaria', row.extraordinaryAmortization == null ? '-' : showUsd(row.extraordinaryAmortization)], ['Saldo final', row.closingBalance == null ? '-' : showUsd(row.closingBalance)], ['Fecha pago', formatClientHistoryDate(row.payment?.paidAt)], ['N. Op. Bco', row.payment?.bankOperationNumber || '-']] as const).map(([label, value]) => <div key={label}><dt className="text-slate-500">{label}</dt><dd className="font-semibold">{value}</dd></div>)}
+                            </dl>
+                            <div className="mt-3 flex flex-wrap gap-2">{(row.paymentRecords || []).map((payment: any) => <EvidenceButton key={payment.paymentId || payment.id} pay={payment} compact />)}
+                              {row.payment?.status === 'pagado' && <button type="button" className="row-action" onClick={() => PaymentReceiptPdf({ sale: historySale, installment: { ...row, amount: row.payment?.amountUsd ?? row.realizedPayment, payment: row.payment }, projectName: projectsById.get(Number(historySale.sale?.projectId))?.name })}><FiFileText size={11} /> Ficha</button>}
+                            </div>
+                          </td></tr>}
+                        </Fragment>;
+                      })}
+                      {!historyLedger.length && <tr><td colSpan={4} className="p-4 text-center text-slate-400">Sin movimientos registrados.</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="hidden overflow-auto rounded-lg border border-slate-200 md:block">
                   <table className="table-base w-full min-w-[1100px] [&_th]:!px-1.5 [&_th]:!py-2 [&_th]:!text-[10px] [&_th]:!whitespace-normal [&_th]:!leading-tight [&_td]:!px-1.5 [&_td]:!py-2 [&_td]:!text-[11px]">
                     <thead><tr style={{ background: '#52728F' }}>
                       {['Concepto', 'Vence', `Saldo inicial ${displaySymbol()}`, `Cuota del mes ${displaySymbol()}`, `Pago realizado ${displaySymbol()}`, `Amortización de capital ${displaySymbol()}`, `Interés ${displaySymbol()}`, `Amortización extraordinaria ${displaySymbol()}`, `Saldo final ${displaySymbol()}`, 'Estado', 'Fecha pago', 'N. Op. Bco', 'Evidencia', 'Ficha'].map(label => {
@@ -2597,4 +2919,3 @@ function mergeFinancialMonths(
     };
   });
 }
-
