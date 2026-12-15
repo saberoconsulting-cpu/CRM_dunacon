@@ -2,7 +2,7 @@
 import { lotPaymentUsd, extraordinaryPaymentBreakdown, savedPaymentBreakdown, savedPaymentInstallmentCount } from '@/lib/lot-payment-amount';
 import WorkspacePanel from '@/components/layout/WorkspacePanel';
 import { clientPaymentHistoryRows, clientPaymentHistoryTotals, formatClientHistoryDate } from '@/lib/client-payment-history';
-import { useEffect, useState, useCallback, useRef, Fragment, type ReactNode } from 'react';
+import { useEffect, useState, useCallback, useRef, type ReactNode } from 'react';
 import { Toaster, toast, Field, EmptyState } from '@/components/ui/ui';
 import { KpiCard } from '@/components/ui/Metrics';
 import { api, getToken, uploadFile } from '@/lib/api';
@@ -752,7 +752,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
   // Modal de historial de pagos por cliente (boton "Ver" en la tabla).
   const [historyRow, setHistoryRow] = useState<P | null>(null);
   const [historySale, setHistorySale] = useState<any>(null);
-  const [expandedHistoryInstallment, setExpandedHistoryInstallment] = useState<string | null>(null);
+  const [historyColumnsExpanded, setHistoryColumnsExpanded] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const historyRequest = useRef(0);
   const [auditOpen, setAuditOpen] = useState(false);
@@ -2807,71 +2807,42 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                 </div>
 
                 {historyLedgerTotals.unappliedAmount > 0 && <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Los pagos superan el saldo del cronograma en {showUsd(historyLedgerTotals.unappliedAmount)}. Ese excedente se conserva en los pagos registrados y no genera un saldo negativo.</p>}
-                <div className="overflow-hidden rounded-lg border border-slate-200 md:hidden">
-                  <table className="w-full text-[10px]">
-                    <thead className="bg-[#52728F] text-white"><tr>
-                      <th className="px-1 py-2 text-left">Concepto</th><th className="px-1 py-2 text-left">Vence</th>
-                      <th className="px-1 py-2 text-right">Cuota del mes</th><th className="px-1 py-2 text-left">Estado</th>
-                    </tr></thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {historyLedger.map((row, index) => {
-                        const rowKey = `${historySale.sale?.id || ''}-${row.id || index}`;
-                        const isOpen = expandedHistoryInstallment === rowKey;
-                        const status = row.reduced ? 'Reducida' : row.paid ? 'Pagado' : row.overdue ? 'Vencido' : 'Pendiente';
-                        return <Fragment key={rowKey}>
-                          <tr className="cursor-pointer" onClick={() => setExpandedHistoryInstallment(isOpen ? null : rowKey)}>
-                            <td className="px-1 py-2 font-semibold"><button type="button" className="text-left" aria-expanded={isOpen} aria-label={`${isOpen ? 'Ocultar' : 'Ver'} detalle de ${row.conceptLabel || `Cuota ${row.installmentNo}`}`}>{isOpen ? '▾' : '▸'} {row.conceptLabel || (row.installmentNo ? `Cuota ${row.installmentNo}` : TYPE_LABEL[row.type] || 'Pago')}</button></td>
-                            <td className="px-1 py-2 whitespace-nowrap">{formatClientHistoryDate(row.dueDate)}</td>
-                            <td className="px-1 py-2 text-right tabular-nums whitespace-nowrap">{showUsd(row.monthlyInstallment)}</td>
-                            <td className="px-1 py-2">{status}</td>
-                          </tr>
-                          {isOpen && <tr><td colSpan={4} className="bg-slate-50 px-3 py-3">
-                            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
-                              {([['Saldo inicial', index === 0 ? showUsd(historySale.sale?.salePrice || 0) : row.openingBalance == null ? '-' : showUsd(row.openingBalance)], ['Pago realizado', row.realizedPayment > 0 ? showUsd(row.realizedPayment) : '-'], ['Amortización de capital', index === 0 ? showUsd(row.monthlyInstallment) : row.capitalAmortization == null ? '-' : showUsd(row.capitalAmortization)], ['Interés', row.interest == null ? '-' : showUsd(row.interest)], ['Amortización extraordinaria', row.extraordinaryAmortization == null ? '-' : showUsd(row.extraordinaryAmortization)], ['Saldo final', row.closingBalance == null ? '-' : showUsd(row.closingBalance)], ['Fecha pago', formatClientHistoryDate(row.payment?.paidAt)], ['N. Op. Bco', row.payment?.bankOperationNumber || '-']] as const).map(([label, value]) => <div key={label}><dt className="text-slate-500">{label}</dt><dd className="font-semibold">{value}</dd></div>)}
-                            </dl>
-                            <div className="mt-3 flex flex-wrap gap-2">{(row.paymentRecords || []).map((payment: any) => <EvidenceButton key={payment.paymentId || payment.id} pay={payment} compact />)}
-                              {row.payment?.status === 'pagado' && <button type="button" className="row-action" onClick={() => PaymentReceiptPdf({ sale: historySale, installment: { ...row, amount: row.payment?.amountUsd ?? row.realizedPayment, payment: row.payment }, projectName: projectsById.get(Number(historySale.sale?.projectId))?.name })}><FiFileText size={11} /> Ficha</button>}
-                            </div>
-                          </td></tr>}
-                        </Fragment>;
-                      })}
-                      {!historyLedger.length && <tr><td colSpan={4} className="p-4 text-center text-slate-400">Sin movimientos registrados.</td></tr>}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="hidden overflow-auto rounded-lg border border-slate-200 md:block">
-                  <table className="table-base w-full min-w-[1100px] [&_th]:!px-1.5 [&_th]:!py-2 [&_th]:!text-[10px] [&_th]:!whitespace-normal [&_th]:!leading-tight [&_td]:!px-1.5 [&_td]:!py-2 [&_td]:!text-[11px]">
+                <div className="overflow-auto rounded-lg border border-slate-200">
+                  <table className={`table-base w-full ${historyColumnsExpanded ? 'min-w-[1100px]' : 'min-w-0 md:min-w-[1100px]'} [&_th]:!px-1.5 [&_th]:!py-2 [&_th]:!text-[10px] [&_th]:!whitespace-normal [&_th]:!leading-tight [&_td]:!px-1.5 [&_td]:!py-2 [&_td]:!text-[11px] [&_th]:!text-center [&_td]:!text-center`}>
                     <thead><tr style={{ background: '#52728F' }}>
-                      {['Concepto', 'Vence', `Saldo inicial ${displaySymbol()}`, `Cuota del mes ${displaySymbol()}`, `Pago realizado ${displaySymbol()}`, `Amortización de capital ${displaySymbol()}`, `Interés ${displaySymbol()}`, `Amortización extraordinaria ${displaySymbol()}`, `Saldo final ${displaySymbol()}`, 'Estado', 'Fecha pago', 'N. Op. Bco', 'Evidencia', 'Ficha'].map(label => {
+                      {['Concepto', 'Vence', `Saldo inicial ${displaySymbol()}`, `Cuota del mes ${displaySymbol()}`, `Pago realizado ${displaySymbol()}`, `Amortización de capital ${displaySymbol()}`, `Interés ${displaySymbol()}`, `Amortización extraordinaria ${displaySymbol()}`, `Saldo final ${displaySymbol()}`, 'Estado', 'Fecha pago', 'N. Op. Bco', 'Evidencia', 'Ficha'].map((label, column) => {
                         const words = label.split(' ');
                         const firstLine = words.shift();
-                        return <th key={label} className="th-base !text-white !bg-[#52728F]">{firstLine}{words.length > 0 && <><br /><span className="whitespace-nowrap">{words.join(' ')}</span></>}</th>;
+                        return <th key={label} className={`th-base !text-white !bg-[#52728F] ${!historyColumnsExpanded && ![0, 1, 3, 9].includes(column) ? 'hidden md:table-cell' : ''}`}>
+                          {column === 0 && <button type="button" className="mr-1 inline-flex h-4 w-4 items-center justify-center rounded border border-white/70 align-middle text-[11px] md:hidden" aria-label={historyColumnsExpanded ? 'Minimizar columnas del historial' : 'Expandir columnas del historial'} aria-expanded={historyColumnsExpanded} onClick={() => setHistoryColumnsExpanded(value => !value)}>{historyColumnsExpanded ? '−' : '+'}</button>}
+                          {firstLine}{words.length > 0 && <><br /><span className="whitespace-nowrap">{words.join(' ')}</span></>}
+                        </th>;
                       })}
                     </tr></thead>
                     <tbody className="divide-y divide-slate-100">
                       {historyLedger.map((row, index) => <tr key={row.id || index} style={!row.isFinancing ? { background: '#F8FBFF' } : undefined}>
                         <td className="td-base font-semibold">{row.conceptLabel || (row.installmentNo ? `Cuota ${row.installmentNo}` : TYPE_LABEL[row.type] || 'Pago')}</td>
                         <td className="td-base">{formatClientHistoryDate(row.dueDate)}</td>
-                        <td className="td-base tabular-nums">{index === 0 ? showUsd(historySale.sale?.salePrice || 0) : row.openingBalance == null ? '-' : showUsd(row.openingBalance)}</td>
+                        <td className={`td-base tabular-nums ${historyColumnsExpanded ? '' : 'hidden md:table-cell'}`}>{index === 0 ? showUsd(historySale.sale?.salePrice || 0) : row.openingBalance == null ? '-' : showUsd(row.openingBalance)}</td>
                         <td className="td-base tabular-nums">{showUsd(row.monthlyInstallment)}</td>
-                        <td className="td-base tabular-nums font-semibold" style={{ background: '#FFFDE7' }}>{row.realizedPayment > 0 ? showUsd(row.realizedPayment) : '-'}</td>
-                        <td className="td-base tabular-nums">{index === 0 ? showUsd(row.monthlyInstallment) : row.capitalAmortization == null ? '-' : showUsd(row.capitalAmortization)}</td>
-                        <td className="td-base tabular-nums">{index === 0 ? '' : row.interest == null ? '-' : showUsd(row.interest)}</td>
-                        <td className="td-base tabular-nums">{index === 0 ? '' : row.extraordinaryAmortization == null ? '-' : showUsd(row.extraordinaryAmortization)}</td>
-                        <td className="td-base tabular-nums font-semibold" style={{ background: '#F0FDF4' }}>{index === 0 ? showUsd(Math.max(0, Math.round(Number(historySale.sale?.salePrice || 0) * 100) - Math.round(Number(historySale.sale?.cuotaInicial || 0) * 100)) / 100) : row.closingBalance == null ? '-' : showUsd(row.closingBalance)}</td>
+                        <td className={`td-base tabular-nums font-semibold ${historyColumnsExpanded ? '' : 'hidden md:table-cell'}`} style={{ background: '#FFFDE7' }}>{row.realizedPayment > 0 ? showUsd(row.realizedPayment) : '-'}</td>
+                        <td className={`td-base tabular-nums ${historyColumnsExpanded ? '' : 'hidden md:table-cell'}`}>{index === 0 ? showUsd(row.monthlyInstallment) : row.capitalAmortization == null ? '-' : showUsd(row.capitalAmortization)}</td>
+                        <td className={`td-base tabular-nums ${historyColumnsExpanded ? '' : 'hidden md:table-cell'}`}>{index === 0 ? '' : row.interest == null ? '-' : showUsd(row.interest)}</td>
+                        <td className={`td-base tabular-nums ${historyColumnsExpanded ? '' : 'hidden md:table-cell'}`}>{index === 0 ? '' : row.extraordinaryAmortization == null ? '-' : showUsd(row.extraordinaryAmortization)}</td>
+                        <td className={`td-base tabular-nums font-semibold ${historyColumnsExpanded ? '' : 'hidden md:table-cell'}`} style={{ background: '#F0FDF4' }}>{index === 0 ? showUsd(Math.max(0, Math.round(Number(historySale.sale?.salePrice || 0) * 100) - Math.round(Number(historySale.sale?.cuotaInicial || 0) * 100)) / 100) : row.closingBalance == null ? '-' : showUsd(row.closingBalance)}</td>
                         <td className="td-base"><span className="badge" style={{ background: row.paid ? '#DCFCE7' : row.overdue ? '#FEE2E2' : '#FEF3C7', color: row.paid ? GREEN : row.overdue ? RED : AMBER }}>{row.reduced ? 'Reducida por amortizacion' : row.paid ? 'Pagado' : row.overdue ? 'Vencido' : 'Pendiente'}</span></td>
-                        <td className="td-base">{formatClientHistoryDate(row.payment?.paidAt)}</td>
-                          <td className="td-base">{row.payment?.bankOperationNumber || '-'}</td>
-                          <td className="td-base"><span className="inline-flex gap-1">{(row.paymentRecords || []).map((payment: any) => <EvidenceButton key={payment.paymentId || payment.id} pay={payment} compact />)}</span></td>
-                          <td className="td-base">{row.payment?.status === 'pagado' && <button type="button" className="row-action !h-5 !text-[9px] !py-0 !px-1.5" onClick={() => PaymentReceiptPdf({ sale: historySale, installment: { ...row, amount: row.payment?.amountUsd ?? row.realizedPayment, payment: row.payment }, projectName: projectsById.get(Number(historySale.sale?.projectId))?.name })}><FiFileText size={11} /> Ficha</button>}</td>
+                        <td className={`td-base ${historyColumnsExpanded ? '' : 'hidden md:table-cell'}`}>{formatClientHistoryDate(row.payment?.paidAt)}</td>
+                          <td className={`td-base ${historyColumnsExpanded ? '' : 'hidden md:table-cell'}`}>{row.payment?.bankOperationNumber || '-'}</td>
+                          <td className={`td-base ${historyColumnsExpanded ? '' : 'hidden md:table-cell'}`}><span className="inline-flex gap-1">{(row.paymentRecords || []).map((payment: any) => <EvidenceButton key={payment.paymentId || payment.id} pay={payment} compact />)}</span></td>
+                          <td className={`td-base ${historyColumnsExpanded ? '' : 'hidden md:table-cell'}`}>{row.payment?.status === 'pagado' && <button type="button" className="row-action !h-5 !text-[9px] !py-0 !px-1.5" onClick={() => PaymentReceiptPdf({ sale: historySale, installment: { ...row, amount: row.payment?.amountUsd ?? row.realizedPayment, payment: row.payment }, projectName: projectsById.get(Number(historySale.sale?.projectId))?.name })}><FiFileText size={11} /> Ficha</button>}</td>
                       </tr>)}
-                      {!historyLedger.length && <tr><td colSpan={14} className="p-4 text-center text-slate-400">Sin movimientos registrados.</td></tr>}
+                      {!historyLedger.length && <tr><td colSpan={historyColumnsExpanded ? 14 : 4} className="p-4 text-center text-slate-400">Sin movimientos registrados.</td></tr>}
                     </tbody>
-                    <tfoot><tr style={{ background: '#000080' }} className="[&_td]:!text-white">
+                    <tfoot><tr style={{ background: '#000080' }} className={`${historyColumnsExpanded ? '' : 'hidden md:table-row'} [&_td]:!text-white`}>
                       <td className="td-base" colSpan={2}>Total</td>
                       {['openingBalance', 'monthlyInstallment', 'realizedPayment', 'capitalAmortization', 'interest', 'extraordinaryAmortization', 'closingBalance'].map(field => <td key={field} className="td-base tabular-nums">{showUsd(historyLedgerTotals[field as keyof typeof historyLedgerTotals])}</td>)}
                       <td colSpan={5} />
-                    </tr></tfoot>
+                    </tr>{!historyColumnsExpanded && <tr className="bg-[#000080] text-white md:hidden"><td colSpan={2} className="td-base !text-white">Total</td><td className="td-base tabular-nums !text-white">{showUsd(historyLedgerTotals.monthlyInstallment)}</td><td className="td-base !text-white">—</td></tr>}</tfoot>
                   </table>
                 </div>
               </div>
