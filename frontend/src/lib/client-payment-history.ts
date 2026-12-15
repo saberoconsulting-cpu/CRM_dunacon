@@ -78,6 +78,10 @@ export function clientPaymentHistoryRows(history: RecordData): ClientHistoryRow[
       continue;
     }
     if (balance === 0 && !realized && !records.length) continue;
+    // A reduced final term may remain in the stored schedule after its tiny
+    // unpaid remainder was moved into the preceding payable installment.
+    if (row.reduced && balance < 100 && !realized && !records.length
+      && Number(row.installmentNo) === lastInstallmentNo) continue;
     const initial = balance;
     const interest = Number(row.installmentNo) <= grace ? 0 : Math.max(0, Math.round(initial * rate));
     const scheduled = Math.max(0, cents(row.amount));

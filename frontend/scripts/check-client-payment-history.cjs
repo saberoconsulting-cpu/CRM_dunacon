@@ -106,6 +106,14 @@ const partial=receipt(2,7500,[allocation(1,2000),allocation(2,2000),allocation(3
 rows=rowsFor(history([partial]));
 assert.equal(rows.length,20); assert.equal(rows.at(-1).monthlyInstallment,500); assert.equal(rows.at(-1).closingBalance,0);
 assert.equal(rows[2].extraordinaryAmortization,1500); assert.equal(totalsFor(rows).realizedPayment,7500);
+const tinyTail={sale:{salePrice:200,cuotaInicial:0,totalCuotas:2,interestType:'sin_intereses'},plan:[
+ {id:1,installmentNo:1,amount:100.01,paid:false},
+ {id:2,installmentNo:2,amount:99.99,reduced:true,paid:false},
+],allPayments:[receipt(90,199.99,[allocation(1,100),allocation(2,99.99,'term_reduction')])],summary:{}};
+const mergedTailRows=rowsFor(tinyTail);
+assert.equal(mergedTailRows.length,1,'the cent is not displayed as a separate installment');
+assert.equal(mergedTailRows[0].closingBalance,0.01,'the unpaid cent remains in the last payable installment');
+assert.equal(mergedTailRows[0].realizedPayment,199.99,'actual collected money is not rounded up');
 const repeated=receipt(3,8000,[allocation(4,2000),allocation(5,2000),allocation(6,2000),allocation(19,2000,'term_reduction')]);
 rows=rowsFor(history([payment,repeated]));
 assert.equal(rows.length,18); assert.equal(totalsFor(rows).realizedPayment,16000);

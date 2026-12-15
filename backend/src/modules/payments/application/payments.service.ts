@@ -184,6 +184,7 @@ export class PaymentsService {
             paymentId: savedPayment.id, status: row.reduced ? 'reducida' : row.paid ? 'pagado' : 'pendiente',
           });
         }
+        if (savedPayment.status === 'pagado') await this.mergeTinyFinalBalance(manager, allocationSchedule, [...registeredPayments, savedPayment]);
       }
 
       // Finanzas solo debe reconocer dinero cobrado. Si el pago nace pendiente,
@@ -524,6 +525,27 @@ export class PaymentsService {
     return saved;
   }
 
+  private async mergeTinyFinalBalance(manager: EntityManager, schedule: SaleInstallmentEntity[], payments: PaymentEntity[]) {
+    if (schedule.length < 2) return;
+    const coverage = installmentCoverage(schedule, payments);
+    const last = coverage.at(-1)!;
+    const previous = coverage.at(-2)!;
+    const cents = last.remainingCents;
+    // An extraordinary payment can leave only a few cents in the final term.
+    // Keep that debt in the last payable installment instead of creating a
+    // separate one-cent installment. Historical receipts stay unchanged.
+    if (cents <= 0 || cents >= 100 || last.amortizedCents <= 0 || !previous.paid
+      || last.applications.some(item => item.kind !== 'term_reduction' || item.payment.status !== 'pagado')
+      || previous.applications.some(item => item.payment.status !== 'pagado')) return;
+    const repo = manager.getRepository(SaleInstallmentEntity);
+    await repo.update(previous.installment.id, {
+      amount: ((previous.amountCents + cents) / 100).toFixed(2), status: 'pendiente',
+    });
+    await repo.update(last.installment.id, {
+      amount: ((last.amountCents - cents) / 100).toFixed(2), status: 'reducida',
+    });
+  }
+
   private async linkPaidInstallment(payment: PaymentEntity, manager: EntityManager) {
     const installmentRepo = manager.getRepository(SaleInstallmentEntity);
     const saleRepo = manager.getRepository(SaleEntity);
@@ -542,6 +564,7 @@ export class PaymentsService {
         if (!row || Number(allocation.saleId) !== Number(saleId)) throw new BadRequestException('La distribucion del pago no corresponde al cronograma.');
         await installmentRepo.update(row.installment.id, { status: row.reduced ? 'reducida' : row.paid ? 'pagado' : 'pendiente', paymentId: payment.id });
       }
+      await this.mergeTinyFinalBalance(manager, schedule, [...payments.filter(item => Number(item.id) !== Number(payment.id)), confirmed]);
       return;
     }
 
