@@ -84,6 +84,20 @@ export function clientPaymentHistoryRows(history: RecordData): ClientHistoryRow[
       && Number(row.installmentNo) === lastInstallmentNo) continue;
     const initial = balance;
     const interest = Number(row.installmentNo) <= grace ? 0 : Math.max(0, Math.round(initial * rate));
+    // Legacy receipts may leave a few cents after the last paid installment.
+    // Keep the remainder in that installment's display instead of inventing
+    // another payable row. The cash received and outstanding balance stay exact.
+    const previous = result.at(-1);
+    if (Number(row.installmentNo) === lastInstallmentNo && !row.reduced && initial > 0 && initial < 100
+      && interest === 0 && realized === 0 && !records.length && previous?.isFinancing
+      && cents(previous.extraordinaryAmortization) >= initial) {
+      previous.monthlyInstallment = (cents(previous.monthlyInstallment) + initial) / 100;
+      previous.capitalAmortization = (cents(previous.capitalAmortization) + initial) / 100;
+      previous.extraordinaryAmortization = (cents(previous.extraordinaryAmortization) - initial) / 100;
+      previous.paid = false;
+      previous.overdue = !!previous.dueDate && String(previous.dueDate).slice(0, 10) < new Date().toISOString().slice(0, 10);
+      continue;
+    }
     const scheduled = Math.max(0, cents(row.amount));
     // Legacy schedules rounded every installment independently. Absorb only a
     // cents-sized rounding remainder at the contractual end, never a large

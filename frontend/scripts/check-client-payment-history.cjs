@@ -114,6 +114,16 @@ const mergedTailRows=rowsFor(tinyTail);
 assert.equal(mergedTailRows.length,1,'the cent is not displayed as a separate installment');
 assert.equal(mergedTailRows[0].closingBalance,0.01,'the unpaid cent remains in the last payable installment');
 assert.equal(mergedTailRows[0].realizedPayment,199.99,'actual collected money is not rounded up');
+const legacyTinyTail={...tinyTail,plan:[
+ {id:1,installmentNo:1,amount:100,paid:true,dueDate:'2023-01-01'},
+ {id:2,installmentNo:2,amount:100,paid:false,dueDate:'2023-02-01'},
+]};
+const legacyTinyRows=rowsFor(legacyTinyTail);
+assert.equal(legacyTinyRows.length,1,'a legacy one-cent tail is included in the previous installment');
+assert.equal(legacyTinyRows[0].monthlyInstallment,100.01);
+assert.equal(legacyTinyRows[0].realizedPayment,199.99);
+assert.equal(legacyTinyRows[0].closingBalance,0.01);
+assert.equal(legacyTinyRows[0].paid,false,'one unpaid cent is not reported as collected');
 const repeated=receipt(3,8000,[allocation(4,2000),allocation(5,2000),allocation(6,2000),allocation(19,2000,'term_reduction')]);
 rows=rowsFor(history([payment,repeated]));
 assert.equal(rows.length,18); assert.equal(totalsFor(rows).realizedPayment,16000);
