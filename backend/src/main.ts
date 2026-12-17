@@ -19,6 +19,10 @@ async function bootstrap() {
   }
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
+  // La vista previa de un Excel se guarda como JSON: cientos de facturas
+  // superan el límite predeterminado de 100 KB de Express.
+  app.useBodyParser('json', { limit: '5mb' });
+
   // Cabeceras de seguridad HTTP. CSP se desactiva porque esta API no sirve HTML
   // (rompería sin aportar nada) y el CORP se abre a cross-origin para que el
   // frontend (otro dominio) pueda seguir cargando /uploads (planos, vouchers).

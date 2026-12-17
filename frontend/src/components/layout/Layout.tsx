@@ -316,10 +316,10 @@ export default function Layout({ children, title, titleLogoUrl }: { children: Re
   async function eliminarDefinitivo(id: number) {
     setPurging(true);
     try {
-      await api.post(`/projects/purge/${id}`);
+      const result = await api.post<{ pendingAssets?: number }>(`/projects/purge/${id}`);
       setDeletedProjects((prev) => prev.filter((p) => Number(p.id) !== Number(id)));
-      setPurgeTarget(null);
-      toast('Proyecto eliminado definitivamente');
+      if (!result.pendingAssets) setPurgeTarget(null);
+      toast(result.pendingAssets ? `Proyecto eliminado. Quedaron ${result.pendingAssets} archivos por limpiar; reintenta la eliminación definitiva.` : 'Proyecto eliminado definitivamente', result.pendingAssets ? 'err' : undefined);
     } catch (e: any) {
       toast(e.message, 'err');
     } finally {

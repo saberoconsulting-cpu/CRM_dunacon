@@ -149,10 +149,10 @@ export default function ProjectsPage() {
   async function eliminarProyecto(id: number) {
     setDeleting(true);
     try {
-      await api.post(`/projects/delete/${id}`);
-      toast('Proyecto eliminado');
+      const result = await api.post<{ pendingAssets?: number }>(`/projects/delete/${id}`);
+      toast(result.pendingAssets ? `Proyecto eliminado. Quedaron ${result.pendingAssets} archivos por limpiar; reintenta la eliminación definitiva.` : 'Proyecto y datos asociados eliminados definitivamente', result.pendingAssets ? 'err' : undefined);
       setProjects((prev) => prev.filter((x) => x.id !== id));
-      setConfirmDelete(null);
+      if (!result.pendingAssets) setConfirmDelete(null);
     } catch (e: any) { toast(e.message, 'err'); } finally { setDeleting(false); }
   }
 
@@ -369,7 +369,7 @@ export default function ProjectsPage() {
                 <div className="min-w-0 flex-1">
                   <h3 className="text-[17px] font-semibold leading-snug text-slate-900">Eliminar proyecto</h3>
                   <p className="mt-1 text-sm leading-relaxed text-slate-500">
-                    Vas a eliminar <span className="font-semibold text-slate-700">{confirmDelete.name}</span>. Los lotes, ventas y pagos quedarán guardados.
+                    Vas a eliminar definitivamente <span className="font-semibold text-slate-700">{confirmDelete.name}</span> y sus lotes, ventas, pagos, facturas y movimientos. Esta acción no se puede deshacer.
                   </p>
                 </div>
               </div>
@@ -398,7 +398,7 @@ export default function ProjectsPage() {
               <div className="mt-4 flex items-start gap-2.5 rounded-xl bg-[#EAF3FF] px-3.5 py-3">
                 <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#1877F2] text-[11px] font-bold text-white">i</span>
                 <p className="text-xs leading-relaxed text-[#1355C4]">
-                  Puedes recuperarlo cuando quieras desde <span className="font-semibold">Historial de proyectos</span>, en la barra superior.
+                  Se eliminarán los datos asociados al proyecto de los reportes. Verifica que seleccionaste el proyecto correcto antes de continuar.
                 </p>
               </div>
             </div>

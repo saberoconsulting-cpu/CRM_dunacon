@@ -695,6 +695,26 @@ export class PaymentsService {
       .orderBy('1', 'ASC')
       .getRawMany();
 
+    // Este gráfico compara cohortes de ventas: la fecha de carga o de pago no
+    // debe trasladar al año actual los importes de una venta histórica.
+    const saleForPayment = `COALESCE(
+      NULLIF(p.installment_allocations->0->>'saleId', '')::integer,
+      (SELECT linked.id FROM sales linked
+       WHERE linked.project_id = p.project_id AND linked.lot_id = p.lot_id
+         AND (p.client_id IS NULL OR linked.client_id = p.client_id)
+       ORDER BY linked.sale_date DESC, linked.id DESC LIMIT 1)
+    )`;
+    const paymentsBySaleMonthQb = this.paymentRepo
+      .createQueryBuilder('p')
+      .innerJoin(SaleEntity, 's', `s.id = ${saleForPayment}`)
+      .select("to_char(s.sale_date, 'YYYY-MM')", 'month')
+      .addSelect('COALESCE(SUM(COALESCE(p.amount_usd, p.amount)),0)', 'monto')
+      .where("p.status = 'pagado'");
+    const paymentsBySaleMonth: any = await scopePayments(paymentsBySaleMonthQb)
+      .groupBy('1')
+      .orderBy('1', 'ASC')
+      .getRawMany();
+
     // "Morosidad": se toma del cronograma de venta, no de pagos registrados,
     // porque las cuotas por cobrar existen aunque todavia no haya pago creado.
     const overdueByMonthQb = this.installmentRepo
@@ -705,6 +725,17 @@ export class PaymentsService {
       .where("i.status <> 'pagado' AND i.due_date < CURRENT_DATE")
       .andWhere("s.approval_status IN ('pendiente','aprobada')");
     const overdueByMonth: any = await scopeSales(overdueByMonthQb)
+      .groupBy('1')
+      .orderBy('1', 'ASC')
+      .getRawMany();
+    const overdueBySaleMonthQb = this.installmentRepo
+      .createQueryBuilder('i')
+      .innerJoin(SaleEntity, 's', 's.id = i.sale_id')
+      .select("to_char(s.sale_date, 'YYYY-MM')", 'month')
+      .addSelect('COALESCE(SUM(i.amount),0)', 'monto')
+      .where("i.status <> 'pagado' AND i.due_date < CURRENT_DATE")
+      .andWhere("s.approval_status IN ('pendiente','aprobada')");
+    const overdueBySaleMonth: any = await scopeSales(overdueBySaleMonthQb)
       .groupBy('1')
       .orderBy('1', 'ASC')
       .getRawMany();
@@ -845,7 +876,9 @@ export class PaymentsService {
     return {
       methods: (methods || []).map((r: any) => ({ method: r.method, total: Number(r.total || 0), monto: Number(r.monto || 0) })),
       byMonth: (byMonth || []).map((r: any) => ({ month: r.month, monto: Number(r.monto || 0) })),
+      paymentsBySaleMonth: (paymentsBySaleMonth || []).map((r: any) => ({ month: r.month, monto: Number(r.monto || 0) })),
       overdueByMonth: (overdueByMonth || []).map((r: any) => ({ month: r.month, monto: Number(r.monto || 0) })),
+      overdueBySaleMonth: (overdueBySaleMonth || []).map((r: any) => ({ month: r.month, monto: Number(r.monto || 0) })),
       salesByMonth: (salesByMonth || []).map((r: any) => ({ month: r.month, monto: Number(r.monto || 0) })),
       metrics,
     };

@@ -667,6 +667,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
   const [showOverdueAlert, setShowOverdueAlert] = useState(true);
 
   const [salesRange, setSalesRange] = useState<3 | 6 | 'all'>(6);
+  const [paymentChartRange, setPaymentChartRange] = useState<3 | 6 | 'all'>('all');
   const [salesPeriod, setSalesPeriod] = useState<'month' | 'year'>('month');
   const { currency, setCurrency, exchangeRate, setExchangeRate, format: show } = useDisplayCurrency();
   // Los importes de la venta y del historial ya vienen expresados en USD.
@@ -1698,8 +1699,10 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
   }, { area: 0, initialCount: 0, salePrice: 0, initialUsd: 0, initialPaidUsd: 0, initialPaidCount: 0, totalCuotas: 0, paidCount: 0, paidUsd: 0, pendingCount: 0, pendingUsd: 0, interestUsd: 0, totalInterestUsd: 0, pendingInterestUsd: 0, capitalDifference: 0, roundingDifference: 0, overdueCount: 0, overdueUsd: 0 });
   const pendingPct = meta.total > 0 ? (meta.pendingCount / meta.total) * 100 : 0;
   const byMonth = (cash?.byMonth || []) as { month: string; monto: number }[];
+  const paymentsBySaleMonth = (cash?.paymentsBySaleMonth || []) as { month: string; monto: number }[];
   const salesByMonth = (cash?.salesByMonth || []) as { month: string; monto: number }[];
   const overdueByMonth = (cash?.overdueByMonth || []) as { month: string; monto: number }[];
+  const overdueBySaleMonth = (cash?.overdueBySaleMonth || []) as { month: string; monto: number }[];
   const methods = (cash?.methods || []) as { method: string; total: number; monto: number }[];
   const metrics = cash?.metrics || {};
   // Los cuadros resumen siempre el reporte por Cliente; la vista solo cambia la tabla.
@@ -1783,13 +1786,13 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
       const paidByYear: Record<string, number> = {};
       const overdueByYear: Record<string, number> = {};
       
-      for (const row of byMonth) {
+      for (const row of paymentsBySaleMonth) {
         const year = String(row.month || '').slice(0, 4);
         if (!year) continue;
         paidByYear[year] = (paidByYear[year] || 0) + Number(row.monto || 0);
       }
       
-      for (const row of overdueByMonth) {
+      for (const row of overdueBySaleMonth) {
         const year = String(row.month || '').slice(0, 4);
         if (!year) continue;
         overdueByYear[year] = (overdueByYear[year] || 0) + Number(row.monto || 0);
@@ -1803,8 +1806,14 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
       }));
     } else {
       // Usar rango de meses
-      const paidRange = salesRange === 'all' ? byMonth : byMonth.filter((r) => rangeMonths.includes(r.month));
-      const overdueRange = salesRange === 'all' ? overdueByMonth : overdueByMonth.filter((r) => rangeMonths.includes(r.month));
+      const paymentRangeMonths = paymentChartRange === 'all' ? [] : Array.from({ length: paymentChartRange }, (_, index) => {
+        const date = new Date();
+        date.setDate(1);
+        date.setMonth(date.getMonth() - paymentChartRange + index + 1);
+        return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+      });
+      const paidRange = paymentChartRange === 'all' ? paymentsBySaleMonth : paymentsBySaleMonth.filter((r) => paymentRangeMonths.includes(r.month));
+      const overdueRange = paymentChartRange === 'all' ? overdueBySaleMonth : overdueBySaleMonth.filter((r) => paymentRangeMonths.includes(r.month));
       
       return mergeByMonth(paidRange, overdueRange)
         .map((row) => ({
@@ -1891,7 +1900,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
           <div id="chart-composed" className="card overflow-hidden p-0">
             <ChartHeader
               title={`Pagos vs Morosidad - ${salesPeriod === 'year' ? 'Año' : 'Mes'}`}
-              subtitle={salesPeriod === 'year' ? 'Histórico por año' : salesRange === 'all' ? 'Todos los meses' : (salesRange === 3 ? 'Últimos 3 meses' : 'Últimos 6 meses')}
+              subtitle={salesPeriod === 'year' ? 'Por año de venta' : paymentChartRange === 'all' ? 'Por mes de venta' : (paymentChartRange === 3 ? 'Últimos 3 meses de venta' : 'Últimos 6 meses de venta')}
               menuRows={[
                 ['Pagado actual', show(currentCollected)],
                 ['Moroso actual', show(currentOverdue)],
@@ -1909,9 +1918,9 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                     );
                   })}
                   {salesPeriod === 'month' && ([3, 6, 'all'] as const).map((value) => {
-                    const active = salesRange === value;
+                    const active = paymentChartRange === value;
                     return (
-                      <button key={value} type="button" onClick={() => setSalesRange(value)} className="h-7 rounded-md border px-2 text-[11px] font-semibold transition-colors" style={{ borderColor: active ? BLUE : BORDER, background: active ? BLUE : '#fff', color: active ? '#fff' : MUTED }}>
+                      <button key={value} type="button" onClick={() => setPaymentChartRange(value)} className="h-7 rounded-md border px-2 text-[11px] font-semibold transition-colors" style={{ borderColor: active ? BLUE : BORDER, background: active ? BLUE : '#fff', color: active ? '#fff' : MUTED }}>
                         {value === 'all' ? 'Todos' : `${value}m`}
                       </button>
                     );
@@ -1921,7 +1930,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
             />
             {paymentVsDelinquency.length ? (
               <div className="w-full overflow-x-auto px-2 pt-4 pb-3 sm:h-[330px] sm:px-4 sm:pt-5">
-                <div className="h-[260px] sm:h-full" style={{ minWidth: salesPeriod === 'month' && salesRange === 'all' ? Math.max(320, paymentVsDelinquency.length * 48) : '100%' }}>
+                <div className="h-[260px] sm:h-full" style={{ minWidth: salesPeriod === 'month' && paymentChartRange === 'all' ? Math.max(320, paymentVsDelinquency.length * 48) : '100%' }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={paymentVsDelinquency} margin={{ left: 0, right: isNarrow ? 4 : 16, top: 12, bottom: 4 }}>
                       <CartesianGrid stroke="#E5E7EB" strokeDasharray="4 4" vertical={false} />

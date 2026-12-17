@@ -141,12 +141,12 @@ function EmptyChart({ text }: { text: string }) {
 // Envoltorio de grafica con el estilo del dashboard (borde + sombra suave).
 export function ChartShell({ title, subtitle, children, className = '', flex1 = false }: { title: string; subtitle: string; children: ReactNode; className?: string; flex1?: boolean }) {
   return (
-    <section className={`project-card-surface border bg-white p-4 ${flex1 ? 'flex flex-col' : ''} ${className}`} style={{ borderRadius: 6 }}>
+    <section className={`project-card-surface min-w-0 max-w-full border bg-white p-4 ${flex1 ? 'flex flex-col' : ''} ${className}`} style={{ borderRadius: 6 }}>
       <div className="mb-4">
         <h3 className="text-sm font-semibold uppercase tracking-[0.08em]" style={{ color: BRAND.ink }}>{title}</h3>
         <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
       </div>
-      <div className={flex1 ? 'flex min-h-0 flex-1 flex-col justify-center' : ''}>{children}</div>
+      <div className={flex1 ? 'flex min-h-0 min-w-0 flex-1 flex-col justify-center' : 'min-w-0'}>{children}</div>
     </section>
   );
 }
@@ -527,9 +527,9 @@ export default function ProjectReports({ data, formatter }: { data: ProjectRepor
   const rangeLabel = range === 'all' ? 'Todos los años' : range === 1 ? 'Ultimo mes' : range === 6 ? 'Ultimos 6 meses' : 'Ultimos 12 meses';
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       {/* Columna izquierda (60%) */}
-      <div className="grid min-w-0 gap-4 lg:grid-rows-[auto_1fr_1fr]">
+      <div className="grid min-w-0 content-start gap-4">
         <ChartShell title="Ejecucion de la Obra" subtitle={`Costo de construcción: ${money(data.constructionBudget)}`} className="bg-gradient-to-br from-white via-emerald-50/40 to-blue-50/70">
           <div className="flex min-h-[230px] items-center justify-center">
             <DonutChart
@@ -549,7 +549,7 @@ export default function ProjectReports({ data, formatter }: { data: ProjectRepor
           <div className="mb-3 flex justify-end">
             <RangeFilter rangeMonths={rangeMonths} onChange={setRangeMonths} />
           </div>
-          <div className="min-h-[190px] flex-1 overflow-x-auto">
+          <div className="min-h-[190px] w-full min-w-0 max-w-full flex-1 overflow-x-auto">
             <div className="h-full" style={range === 'all' ? { minWidth: Math.max(0, collectionData.length * 52) } : undefined}>
               <LineSeriesChart rows={collectionData} series={[{ name: 'Vendido', color: BRAND.blue }]} formatter={money} />
             </div>
@@ -586,7 +586,7 @@ export default function ProjectReports({ data, formatter }: { data: ProjectRepor
       </div>
 
       {/* Columna derecha (40%) */}
-      <div className="min-w-0 space-y-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-120px)] lg:overflow-y-auto lg:pr-1">
+      <div className="min-w-0 space-y-4">
         <button
           type="button"
           onClick={() => setShowIndicators((value) => !value)}

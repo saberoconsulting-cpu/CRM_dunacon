@@ -61,3 +61,22 @@ export async function deleteProjectPhoto(publicId: string): Promise<void> {
   const result = await cloudinary.uploader.destroy(publicId, { resource_type: 'image', invalidate: true });
   if (result.result !== 'ok' && result.result !== 'not found') throw new Error('No se pudo eliminar la foto');
 }
+
+/** Elimina únicamente recursos cuyo URL pertenece a Cloudinary. */
+export async function deleteCloudinaryAssetUrl(value: string): Promise<void> {
+  if (!value) return;
+  let url: URL;
+  try { url = new URL(value); } catch { return; }
+  if (url.hostname !== 'res.cloudinary.com') return;
+  if (!cloudinaryConfigured()) throw new Error('Cloudinary no configurado para limpiar archivos del proyecto');
+  const parts = url.pathname.split('/').filter(Boolean);
+  const resourceType = parts[1];
+  const uploadIndex = parts.indexOf('upload');
+  const versionIndex = parts.findIndex((part, index) => index > uploadIndex && /^v\d+$/.test(part));
+  if (!['image', 'raw', 'video'].includes(resourceType) || uploadIndex < 0 || versionIndex < 0) return;
+  const path = parts.slice(versionIndex + 1).join('/');
+  const publicId = resourceType === 'raw' ? path : path.replace(/\.[^/.]+$/, '');
+  if (!publicId) return;
+  const result = await cloudinary.uploader.destroy(publicId, { resource_type: resourceType as 'image' | 'raw' | 'video', invalidate: true });
+  if (result.result !== 'ok' && result.result !== 'not found') throw new Error('No se pudo eliminar un archivo del proyecto');
+}
