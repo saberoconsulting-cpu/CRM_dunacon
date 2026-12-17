@@ -88,9 +88,12 @@ export function clientPaymentHistoryRows(history: RecordData): ClientHistoryRow[
     const previous = result.at(-1);
     const noLaterReceipts = financing.slice(financing.indexOf(row)).every(candidate =>
       !(applied.get(candidate) || 0) && !(receipts.get(candidate) || []).length);
-    if (initial > 0 && initial <= 10 && noLaterReceipts
-      && interest === 0 && realized === 0 && !records.length && previous?.isFinancing
-      && cents(previous.extraordinaryAmortization) >= initial) {
+    const previousPaidToCent = previous?.isFinancing && previous.realizedPayment > 0
+      && cents(previous.realizedPayment) + 1 >= cents(previous.monthlyInstallment);
+    if (initial > 0 && noLaterReceipts && interest === 0 && realized === 0 && !records.length
+      && previous?.isFinancing
+      && ((initial <= 10 && cents(previous.extraordinaryAmortization) >= initial)
+        || (initial <= 1 && previousPaidToCent))) {
       previous.roundingAdjustment = initial / 100;
       previous.closingBalance = 0;
       previous.paid = true;

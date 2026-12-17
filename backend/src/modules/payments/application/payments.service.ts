@@ -532,12 +532,20 @@ export class PaymentsService {
     const previous = coverage.at(-2)!;
     const cents = last.remainingCents;
     // An extraordinary payment can leave only a few cents in the final term.
-    // Keep that debt in the last payable installment instead of creating a
-    // separate one-cent installment. Historical receipts stay unchanged.
+    // Close a one-cent rounding tail; larger remainders stay payable in the
+    // previous installment. Historical receipts stay unchanged.
     if (cents <= 0 || cents >= 100 || last.amortizedCents <= 0 || !previous.paid
       || last.applications.some(item => item.kind !== 'term_reduction' || item.payment.status !== 'pagado')
       || previous.applications.some(item => item.payment.status !== 'pagado')) return;
     const repo = manager.getRepository(SaleInstallmentEntity);
+    // One cent after a paid term is rounding residue, not another payable cuota.
+    // Keep receipts and the paid installment unchanged; close the tail as reduced.
+    if (cents === 1) {
+      await repo.update(last.installment.id, {
+        amount: ((last.amountCents - cents) / 100).toFixed(2), status: 'reducida',
+      });
+      return;
+    }
     await repo.update(previous.installment.id, {
       amount: ((previous.amountCents + cents) / 100).toFixed(2), status: 'pendiente',
     });
@@ -679,7 +687,7 @@ export class PaymentsService {
       .getRawMany();
     const byMonthQb = this.paymentRepo
       .createQueryBuilder('p')
-      .select("to_char(p.created_at, 'YYYY-MM')", 'month')
+      .select("to_char(p.paid_at AT TIME ZONE 'America/Lima', 'YYYY-MM')", 'month')
       .addSelect('COALESCE(SUM(COALESCE(p.amount_usd, p.amount)),0)', 'monto')
       .where("p.status = 'pagado'");
     const byMonth: any = await scopePayments(byMonthQb)

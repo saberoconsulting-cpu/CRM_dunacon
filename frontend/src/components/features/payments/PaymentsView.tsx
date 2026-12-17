@@ -22,7 +22,7 @@ import {
 } from 'recharts';
 import { PaginationBar } from '@/components/ui/PaginationBar';
 import { formatMoney, formatDate } from '@/lib/types';
-import { useDisplayCurrency, DEFAULT_EXCHANGE_RATE, moneyGlobal, moneyGlobalShort, displayNumberGlobal, displaySymbol } from '@/lib/currency';
+import { useDisplayCurrency, DEFAULT_EXCHANGE_RATE, moneyGlobalDecimals, moneyGlobalShort, displayNumberGlobal, displaySymbol } from '@/lib/currency';
 import CurrencyToggle from '@/components/ui/CurrencyToggle';
 import { Select } from '@/components/ui/Select';
 import { printHtml } from '@/lib/print';
@@ -125,7 +125,7 @@ function shortMoney(n: number) { return moneyGlobalShort(n); }
 
 function shortUsd(n: number) { return moneyGlobalShort(n); }
 
-function usdMoney(n: number) { return moneyGlobal(n); }
+function usdMoney(n: number) { return moneyGlobalDecimals(n); }
 
 function paymentHistoryInstallmentTotals(sale: any) {
   return clientPaymentHistoryRows(sale || {}).filter(row => row.isFinancing).reduce((totals, row) => {
@@ -665,7 +665,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
   const [overdue, setOverdue] = useState<P[]>([]);
   const [showOverdueAlert, setShowOverdueAlert] = useState(true);
 
-  const [salesRange, setSalesRange] = useState<3 | 6>(6);
+  const [salesRange, setSalesRange] = useState<3 | 6 | 'all'>(6);
   const [salesPeriod, setSalesPeriod] = useState<'month' | 'year'>('month');
   const { currency, setCurrency, exchangeRate, setExchangeRate, format: show } = useDisplayCurrency();
   // Los importes de la venta y del historial ya vienen expresados en USD.
@@ -1746,7 +1746,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
   const rangeMonths = (() => {
     const now = new Date();
     const months: string[] = [];
-    for (let offset = salesRange - 1; offset >= 0; offset--) {
+    for (let offset = (salesRange === 'all' ? 6 : salesRange) - 1; offset >= 0; offset--) {
       const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
       months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
     }
@@ -1802,8 +1802,8 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
       }));
     } else {
       // Usar rango de meses
-      const paidRange = byMonth.filter((r) => rangeMonths.includes(r.month));
-      const overdueRange = overdueByMonth.filter((r) => rangeMonths.includes(r.month));
+      const paidRange = salesRange === 'all' ? byMonth : byMonth.filter((r) => rangeMonths.includes(r.month));
+      const overdueRange = salesRange === 'all' ? overdueByMonth : overdueByMonth.filter((r) => rangeMonths.includes(r.month));
       
       return mergeByMonth(paidRange, overdueRange)
         .map((row) => ({
@@ -1890,7 +1890,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
           <div id="chart-composed" className="card overflow-hidden p-0">
             <ChartHeader
               title={`Pagos vs Morosidad - ${salesPeriod === 'year' ? 'Año' : 'Mes'}`}
-              subtitle={salesPeriod === 'year' ? 'Histórico por año' : (salesRange === 3 ? 'Últimos 3 meses' : 'Últimos 6 meses')}
+              subtitle={salesPeriod === 'year' ? 'Histórico por año' : salesRange === 'all' ? 'Todos los meses' : (salesRange === 3 ? 'Últimos 3 meses' : 'Últimos 6 meses')}
               menuRows={[
                 ['Pagado actual', show(currentCollected)],
                 ['Moroso actual', show(currentOverdue)],
@@ -1907,11 +1907,11 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                       </button>
                     );
                   })}
-                  {salesPeriod === 'month' && ([3, 6] as const).map((value) => {
+                  {salesPeriod === 'month' && ([3, 6, 'all'] as const).map((value) => {
                     const active = salesRange === value;
                     return (
                       <button key={value} type="button" onClick={() => setSalesRange(value)} className="h-7 rounded-md border px-2 text-[11px] font-semibold transition-colors" style={{ borderColor: active ? BLUE : BORDER, background: active ? BLUE : '#fff', color: active ? '#fff' : MUTED }}>
-                        {value}m
+                        {value === 'all' ? 'Todos' : `${value}m`}
                       </button>
                     );
                   })}
@@ -1919,8 +1919,8 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
               }
             />
             {paymentVsDelinquency.length ? (
-              <div className="w-full px-2 pt-4 pb-3 sm:h-[330px] sm:px-4 sm:pt-5">
-                <div className="h-[260px] w-full sm:h-full">
+              <div className="w-full overflow-x-auto px-2 pt-4 pb-3 sm:h-[330px] sm:px-4 sm:pt-5">
+                <div className="h-[260px] sm:h-full" style={{ minWidth: salesPeriod === 'month' && salesRange === 'all' ? Math.max(320, paymentVsDelinquency.length * 48) : '100%' }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={paymentVsDelinquency} margin={{ left: 0, right: isNarrow ? 4 : 16, top: 12, bottom: 4 }}>
                       <CartesianGrid stroke="#E5E7EB" strokeDasharray="4 4" vertical={false} />
@@ -2503,7 +2503,7 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                 <Field label={isExtraordinary ? isInitialExtraordinary ? 'P. inicial' : `Valor cuotas (${extraordinaryBreakdown.count})` : "Valor de la cuota US$"}>
                   <div className="relative">
                     {!isExtraordinary && <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold" style={{ color: GREEN }}>US$</span>}
-                    <input type="number" step="0.01" className="input !pl-12 tabular-nums" readOnly={isExtraordinary && !!activeSale?.sale} value={isExtraordinary ? extraordinaryBreakdown.installments : regCuotaValue} onChange={(e) => setRegCuotaValue(paymentAmountInput(e.target.value))} placeholder="Se llena segun la cuota que le toca" />
+                    <input type={isExtraordinary && !!activeSale?.sale ? 'text' : 'number'} step={isExtraordinary && !!activeSale?.sale ? undefined : '0.01'} className="input !pl-12 tabular-nums" readOnly={isExtraordinary && !!activeSale?.sale} value={isExtraordinary && !!activeSale?.sale ? fixedPaymentAmount(extraordinaryBreakdown.installments) : isExtraordinary ? extraordinaryBreakdown.installments : regCuotaValue} onChange={(e) => setRegCuotaValue(paymentAmountInput(e.target.value))} placeholder="Se llena segun la cuota que le toca" />
                   </div>
                   {!isExtraordinary && <p className="mt-1 text-[10px]" style={{ color: MUTED }}>Se autocompleta con la cuota del cronograma. Actual: {usdMoney(regCuotaValue ? Number(regCuotaValue) : 0)}</p>}
                 </Field>
@@ -2762,6 +2762,8 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                 {(() => {
                   const installmentTotals = paymentHistoryInstallmentTotals(historySale);
                   const initialFeeAmount = paymentHistoryInitialFeeAmount(historySale);
+                  const closedByRounding = historyLedger.some(row => (row.roundingAdjustment || 0) > 0);
+                  const pendingLedgerRows = closedByRounding ? historyLedger.filter(row => row.isFinancing && !row.paid && !row.reduced) : [];
                   return (
                     <>
                       {!historySale.sale && (
@@ -2783,12 +2785,12 @@ export default function PaymentsView({ lockedProjectId }: { lockedProjectId?: nu
                           color={historySale.summary?.cuotaInicialPaid ? GREEN : AMBER}
                         />
                         <MiniMetric label="Cobrado" value={showUsd(historySale.summary?.collectedAmount || 0)} color={GREEN} />
-                        <MiniMetric label="Saldo" value={showUsd(historySale.summary?.balanceAmount || 0)} color={BLUE_DARK} />
+                        <MiniMetric label="Saldo" value={showUsd(closedByRounding ? historyLedgerTotals.closingBalance : historySale.summary?.balanceAmount || 0)} color={BLUE_DARK} />
                         <MiniMetric label={`Cuotas Pagadas US$ (${Number(historySale.summary?.paidCount || 0)})`} value={showUsd(installmentTotals.paid)} color={GREEN} />
-                        <MiniMetric label={`Cuotas por pagar US$ (${Number(historySale.summary?.pendingCount || 0)})`} value={showUsd(installmentTotals.pending)} color={BLUE_DARK} />
+                        <MiniMetric label={`Cuotas por pagar US$ (${closedByRounding ? pendingLedgerRows.length : Number(historySale.summary?.pendingCount || 0)})`} value={showUsd(installmentTotals.pending)} color={BLUE_DARK} />
                         <MiniMetric label="Cuotas en Atraso US$" value={showUsd(installmentTotals.overdue)} color={RED} />
-                        <MiniMetric label="Le toca pagar" value={historySale.summary?.nextConceptLabel || (historySale.summary?.nextInstallmentNo ? `Cuota ${historySale.summary.nextInstallmentNo}` : 'Sin pagos por registrar')} color={AMBER} />
-                        <MiniMetric label="Valor de la Cuota US$" value={showUsd(historySale.summary?.nextAmount || 0)} />
+                        <MiniMetric label="Le toca pagar" value={closedByRounding && !pendingLedgerRows.length ? 'Sin pagos por registrar' : historySale.summary?.nextConceptLabel || (historySale.summary?.nextInstallmentNo ? `Cuota ${historySale.summary.nextInstallmentNo}` : 'Sin pagos por registrar')} color={AMBER} />
+                        <MiniMetric label="Valor de la Cuota US$" value={showUsd(closedByRounding && !pendingLedgerRows.length ? 0 : historySale.summary?.nextAmount || 0)} />
                       </div>
                     </>
                   );

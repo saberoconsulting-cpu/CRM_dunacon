@@ -16,8 +16,6 @@ import { useProjectReadonly } from '@/lib/project-readonly-context';
 import { FiDownload, FiHome, FiCheckCircle, FiDollarSign, FiTrendingUp, FiPercent, FiBookmark, FiArrowDownCircle, FiCalendar, FiChevronDown, FiFilter, FiSearch, FiSliders, FiX } from 'react-icons/fi';
 import LotDetailModal from '@/components/features/lots/LotDetailModal';
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -383,8 +381,8 @@ export default function SalesView({ lockedProjectId }: { lockedProjectId?: numbe
   const [lots, setLots] = useState<any[]>([]);
   const [cash, setCash] = useState<any>({ salesByMonth: [] });
   const [chartSales, setChartSales] = useState<S[]>([]);
-  const [salesRange, setSalesRange] = useState<3 | 6>(6);
-  const [salesPeriod, setSalesPeriod] = useState<'month' | 'year'>('month');
+  const [salesRange, setSalesRange] = useState<3 | 6 | 'all'>(6);
+  const [salesPeriod, setSalesPeriod] = useState<'month' | 'year'>('year');
   const [isNarrow, setIsNarrow] = useState(false);
   // Paginación server-side + filtros (buenas prácticas: page/limit en el API,
   // reset a página 1 cuando cambia un filtro, debounce en búsqueda).
@@ -1111,7 +1109,7 @@ export default function SalesView({ lockedProjectId }: { lockedProjectId?: numbe
   const rangeMonths = (() => {
     const now = new Date();
     const months: string[] = [];
-    for (let offset = salesRange - 1; offset >= 0; offset--) {
+    for (let offset = (salesRange === 'all' ? 6 : salesRange) - 1; offset >= 0; offset--) {
       const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
       months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
     }
@@ -1130,7 +1128,8 @@ export default function SalesView({ lockedProjectId }: { lockedProjectId?: numbe
     }
     return Object.keys(totals).sort().map((label) => ({ label, monto: totals[label] }));
   })();
-  const monthlySalesChartRows = salesPeriod === 'year' ? salesByYear : salesRangeRows;
+  const monthlySalesChartRows = salesPeriod === 'year' ? salesByYear
+    : salesRange === 'all' ? salesByMonth.map((row) => ({ label: row.month, monto: row.monto })) : salesRangeRows;
   const salesChartTotal = monthlySalesChartRows.reduce((sum, row) => sum + row.monto, 0);
   const salesChartLast = monthlySalesChartRows[monthlySalesChartRows.length - 1];
   const salesChartPrev = monthlySalesChartRows[monthlySalesChartRows.length - 2];
@@ -1191,20 +1190,22 @@ export default function SalesView({ lockedProjectId }: { lockedProjectId?: numbe
               menuRows={lotStatusRows.map((row) => [row.label, usdWhole(row.amount)] as [string, string])}
             />
             {lotAmountRows.length ? (
-              <div className="h-[300px] w-full px-2 pt-4 pb-3 sm:px-4">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={lotStatusRows} layout="vertical" margin={{ left: 10, right: 42, top: 8, bottom: 8 }}>
-                    <CartesianGrid stroke="#E5E7EB" strokeDasharray="4 4" horizontal={false} />
-                    <XAxis type="number" tickFormatter={shortUsd} tick={{ fontSize: 10, fill: MUTED }} axisLine={false} tickLine={false} />
-                    <YAxis type="category" dataKey="label" width={82} tick={{ fontSize: 11, fill: MUTED }} axisLine={false} tickLine={false} />
-                    <Tooltip formatter={(value: number) => usdWhole(Number(value || 0))} />
-                    <Bar dataKey="amount" name={`MONTO EN ${displaySymbol()}`} radius={[0, 3, 3, 0]}>
-                      {lotStatusRows.map((row) => <Cell key={row.key} fill={row.color} />)}
-                      <LabelList dataKey="amount" position="right" formatter={(value: number) => displayNumberGlobal(value).toLocaleString('en-US', { maximumFractionDigits: 0 })} style={{ fill: INK, fontSize: 10, fontWeight: 700 }} />
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-                <div className="mt-1 flex justify-center text-[10px] font-semibold" style={{ color: MUTED }}>
+              <div className="flex h-[300px] w-full flex-col px-2 pt-4 pb-3 sm:px-4">
+                <div className="min-h-0 flex-1">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={lotStatusRows} layout="vertical" margin={{ left: 10, right: 42, top: 8, bottom: 8 }}>
+                      <CartesianGrid stroke="#E5E7EB" strokeDasharray="4 4" horizontal={false} />
+                      <XAxis type="number" tickFormatter={shortUsd} tick={{ fontSize: 10, fill: MUTED }} axisLine={false} tickLine={false} />
+                      <YAxis type="category" dataKey="label" width={82} tick={{ fontSize: 11, fill: MUTED }} axisLine={false} tickLine={false} />
+                      <Tooltip formatter={(value: number) => usdWhole(Number(value || 0))} />
+                      <Bar dataKey="amount" name={`MONTO EN ${displaySymbol()}`} radius={[0, 3, 3, 0]}>
+                        {lotStatusRows.map((row) => <Cell key={row.key} fill={row.color} />)}
+                        <LabelList dataKey="amount" position="right" formatter={(value: number) => displayNumberGlobal(value).toLocaleString('en-US', { maximumFractionDigits: 0 })} style={{ fill: INK, fontSize: 10, fontWeight: 700 }} />
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="mt-2 flex shrink-0 justify-center text-[10px] font-semibold" style={{ color: MUTED }}>
                   <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-7" style={{ background: '#1B8E4B' }} /> MONTO EN {displaySymbol()}</span>
                 </div>
               </div>
@@ -1213,29 +1214,25 @@ export default function SalesView({ lockedProjectId }: { lockedProjectId?: numbe
 
           <div className="card overflow-hidden p-0">
             <ChartHeader
-              title={`Ventas por ${salesPeriod === 'year' ? 'ano' : 'mes'} (${displaySymbol()})`}
-              subtitle={salesPeriod === 'year' ? 'Historico por ano' : (salesRange === 3 ? 'Ultimos 3 meses' : 'Ultimos 6 meses')}
+              title={`Ventas por ${salesPeriod === 'year' ? 'año' : 'mes'} (${displaySymbol()})`}
+              subtitle={salesPeriod === 'year' ? 'Histórico por año' : salesRange === 'all' ? 'Todos los meses' : salesRange === 3 ? 'Últimos 3 meses' : 'Últimos 6 meses'}
               menuRows={[
-                [salesPeriod === 'year' ? 'Ano actual' : 'Mes actual', usdWhole(salesChartLast?.monto || 0)],
-                [salesPeriod === 'year' ? 'Ano anterior' : 'Mes anterior', usdWhole(salesChartPrev?.monto || 0)],
+                [salesChartLast ? salesPeriod === 'year' ? `Año ${salesChartLast.label}` : monthLabel(salesChartLast.label) : 'Periodo actual', usdWhole(salesChartLast?.monto || 0)],
+                [salesChartPrev ? salesPeriod === 'year' ? `Año ${salesChartPrev.label}` : monthLabel(salesChartPrev.label) : 'Periodo anterior', usdWhole(salesChartPrev?.monto || 0)],
                 ['Variacion', pct(salesChartTrend)],
                 ['Total vendido', usdWhole(salesChartTotal)],
               ]}
               actions={
                 <div className="flex flex-wrap items-center gap-1">
-                  {([['month', 'Mes'], ['year', 'Ano']] as const).map(([value, label]) => {
-                    const active = salesPeriod === value;
-                    return (
-                      <button key={value} type="button" onClick={() => setSalesPeriod(value)} className="h-7 rounded-md border px-2 text-[11px] font-semibold transition-colors" style={{ borderColor: active ? BLUE : BORDER, background: active ? BLUE : '#fff', color: active ? '#fff' : MUTED }}>
-                        {label}
-                      </button>
-                    );
-                  })}
-                  {salesPeriod === 'month' && ([3, 6] as const).map((value) => {
+                  <select aria-label="Agrupar ventas por" value={salesPeriod} onChange={(event) => setSalesPeriod(event.target.value as 'year' | 'month')} className="h-7 rounded-md border bg-white px-2 text-[11px] font-semibold text-slate-600" style={{ borderColor: BORDER }}>
+                    <option value="year">Por año</option>
+                    <option value="month">Por mes</option>
+                  </select>
+                  {salesPeriod === 'month' && ([3, 6, 'all'] as const).map((value) => {
                     const active = salesRange === value;
                     return (
                       <button key={value} type="button" onClick={() => setSalesRange(value)} className="h-7 rounded-md border px-2 text-[11px] font-semibold transition-colors" style={{ borderColor: active ? BLUE : BORDER, background: active ? BLUE : '#fff', color: active ? '#fff' : MUTED }}>
-                        {value}m
+                        {value === 'all' ? 'Todos' : `${value}m`}
                       </button>
                     );
                   })}
@@ -1243,16 +1240,18 @@ export default function SalesView({ lockedProjectId }: { lockedProjectId?: numbe
               }
             />
             {monthlySalesChartRows.length ? (
-              <div className="h-[300px] w-full px-2 pt-4 pb-3 sm:px-4">
+              <div className="h-[300px] w-full overflow-x-auto px-2 pt-4 pb-3 sm:px-4">
+                <div className="h-full" style={{ minWidth: salesPeriod === 'month' && salesRange === 'all' ? Math.max(320, monthlySalesChartRows.length * 48) : '100%' }}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={monthlySalesChartRows} margin={{ left: 0, right: 12, top: 12, bottom: 4 }}>
+                  <BarChart data={monthlySalesChartRows} margin={{ left: 0, right: 12, top: 12, bottom: 4 }}>
                     <CartesianGrid stroke="#E5E7EB" strokeDasharray="4 4" vertical={false} />
                     <XAxis dataKey="label" tickFormatter={salesPeriod === 'year' ? (v: string) => v : (isNarrow ? monthLabelShort : monthLabel)} tick={{ fontSize: isNarrow ? 10 : 11, fill: MUTED }} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={isNarrow ? 16 : 8} tickMargin={6} />
                     <YAxis tickFormatter={shortUsd} tick={{ fontSize: isNarrow ? 10 : 11, fill: MUTED }} axisLine={false} tickLine={false} width={isNarrow ? 44 : 62} tickMargin={4} />
-                    <Tooltip formatter={(value: number) => usdWhole(Number(value || 0))} labelFormatter={(label: string) => (salesPeriod === 'year' ? label : monthLabel(label))} cursor={{ stroke: BLUE, strokeWidth: 1, strokeDasharray: '4 4' }} />
-                    <Area type="monotone" dataKey="monto" name="Vendido" stroke={BLUE} strokeWidth={3} fill={BLUE} fillOpacity={0.08} activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2 }} />
-                  </AreaChart>
+                    <Tooltip formatter={(value: number) => usdWhole(Number(value || 0))} labelFormatter={(label: string) => (salesPeriod === 'year' ? label : monthLabel(label))} />
+                    <Bar dataKey="monto" name="Vendido" fill={BLUE} radius={[4, 4, 0, 0]} maxBarSize={48} />
+                  </BarChart>
                 </ResponsiveContainer>
+                </div>
               </div>
             ) : <EmptyChart text="Sin ventas para mostrar." />}
           </div>

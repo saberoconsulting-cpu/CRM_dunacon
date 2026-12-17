@@ -132,6 +132,15 @@ const longLegacyRows=rowsFor(longLegacyTail);
 assert.equal(longLegacyRows.length,1,'later contracted installments do not create a one-cent row');
 assert.equal(longLegacyRows[0].closingBalance,0);
 assert.equal(longLegacyRows[0].paid,true);
+const centOnlyTail={sale:{salePrice:100.01,cuotaInicial:0,totalCuotas:2,interestType:'sin_intereses'},plan:[
+ {id:1,installmentNo:1,amount:100,paid:true,dueDate:'2023-01-01'},
+ {id:2,installmentNo:2,amount:0.01,paid:false,dueDate:'2023-02-01'},
+],allPayments:[receipt(91,100,[allocation(1,100)])],summary:{}};
+const centOnlyRows=rowsFor(centOnlyTail);
+assert.equal(centOnlyRows.length,1,'a final one-cent rounding residue is not a separate pending installment');
+assert.equal(centOnlyRows[0].closingBalance,0);
+assert.equal(centOnlyRows[0].roundingAdjustment,0.01);
+assert.equal(centOnlyRows[0].realizedPayment,100,'the adjustment does not invent cash');
 const repeated=receipt(3,8000,[allocation(4,2000),allocation(5,2000),allocation(6,2000),allocation(19,2000,'term_reduction')]);
 rows=rowsFor(history([payment,repeated]));
 assert.equal(rows.length,18); assert.equal(totalsFor(rows).realizedPayment,16000);
