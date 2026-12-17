@@ -40,11 +40,12 @@ export function StatCard({ label, value, color = '#171717', delta, deltaUp, date
   label: string; value: ReactNode; color?: string; delta?: string; deltaUp?: boolean; date?: string;
 }) {
   const isText = typeof value === 'string' || typeof value === 'number';
+  const accent = color === '#171717' ? '#1877F2' : color;
   return (
-    <KpiCardShell tone="#1877F2" ring="#1877F21F" className="justify-between">
+    <KpiCardShell tone={accent} ring={`${accent}1F`} className="justify-between">
       <div className="relative flex items-center justify-between gap-2">
         <span className="min-w-0 truncate text-[11px] font-semibold uppercase tracking-wide" style={{ color: '#6B7280' }}>{label}</span>
-        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#1877F2]" />
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: accent }} />
       </div>
       <div className="relative mt-1.5">
         {isText ? <KpiCardValue tone={color} align="center">{value}</KpiCardValue> : value}

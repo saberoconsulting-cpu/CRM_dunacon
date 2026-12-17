@@ -109,7 +109,7 @@ export function KpiCardShell({
     onClick ? 'cursor-pointer text-left hover:-translate-y-0.5 hover:shadow-lg' : '',
     className,
   ].filter(Boolean).join(' ');
-  const style = { borderTop: `3px solid ${tone}` };
+  const style = { borderColor: `${tone}99`, borderTop: `3px solid ${tone}` };
 
   const inner = (
     <>

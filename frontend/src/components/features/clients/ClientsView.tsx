@@ -125,7 +125,7 @@ const [currentUserId, setCurrentUserId] = useState<number | null>(null);
       <Toaster />
       <div className="min-w-0 max-w-full space-y-5">
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <StatCard label="Clientes / leads" value={contados} />
+          <StatCard label="Clientes / leads" value={contados} color="#0E7490" />
           <StatCard label="Reservados" value={rows.filter((r) => (r.pipelineStatus || r.pipeline_status) === 'reservado').length} color="#1259C4" />
           <StatCard label="Compraron" value={rows.filter((r) => (r.pipelineStatus || r.pipeline_status) === 'compro').length} color="#125A3B" />
           <StatCard label="Contactados +" value={rows.filter((r) => ['contactado', 'visito'].includes(r.pipelineStatus || r.pipeline_status || '')).length} color="#3730A3" />

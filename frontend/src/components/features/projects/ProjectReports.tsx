@@ -18,7 +18,7 @@ function pct(value: unknown): string {
 
 function KpiTile({ label, value, helper, icon, accent }: { label: string; value: string; helper?: string; icon: ReactNode; accent: string }) {
   return (
-    <div className="rounded-md border bg-white px-3 py-2.5 shadow-sm" style={{ borderColor: '#E5E7EB' }}>
+    <div className="rounded-md border bg-white px-3 py-2.5 shadow-sm" style={{ borderColor: `${accent}99`, borderTop: `3px solid ${accent}` }}>
       <div className="flex items-center justify-between gap-2">
         <p className="min-w-0 truncate text-[11px] font-semibold uppercase" style={{ color: '#6B7280' }}>{label}</p>
         <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-xs" style={{ background: `${accent}12`, color: accent }}>{icon}</span>

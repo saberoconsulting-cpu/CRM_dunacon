@@ -273,8 +273,9 @@ function EmptyChart({ text }: { text: string }) {
 }
 
 function MiniMetric({ label, value, color = INK }: { label: string; value: string; color?: string }) {
+  const accent = color === INK ? BLUE : color;
   return (
-    <div className="rounded-md border bg-white px-3 py-2" style={{ borderColor: BORDER }}>
+    <div className="rounded-md border bg-white px-3 py-2" style={{ borderColor: `${accent}99`, borderTop: `3px solid ${accent}` }}>
       <p className="text-[11px] font-medium" style={{ color: MUTED }}>{label}</p>
       <p className="mt-0.5 text-sm font-bold tabular-nums" style={{ color }}>{value}</p>
     </div>
