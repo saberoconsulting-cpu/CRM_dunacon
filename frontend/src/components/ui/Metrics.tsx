@@ -9,7 +9,6 @@ export function cashflowKpiStyle(tone: string): CSSProperties {
   return {
     border: `1px solid ${tone}80`,
     borderTop: `3px solid ${tone}`,
-    borderRadius: 12,
     background: `linear-gradient(145deg, #FFFFFF 45%, ${tone}0A 100%)`,
     boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)',
   };
