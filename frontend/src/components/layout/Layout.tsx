@@ -745,7 +745,7 @@ export default function Layout({ children, title, titleLogoUrl }: { children: Re
           </div>
           </div>
         </header>
-        <main ref={projectContentRef} className={`flex-1 overflow-y-auto bg-canvas ${title === 'Modelo financiero' ? 'p-2 sm:p-3 md:p-4' : 'p-4 sm:p-5 md:p-6'}`}>
+        <main ref={projectContentRef} className={`flex-1 overflow-y-auto bg-canvas ${isProjectContext ? 'project-content' : ''} ${title === 'Modelo financiero' ? 'p-2 sm:p-3 md:p-4' : 'p-4 sm:p-5 md:p-6'}`}>
           {activeProjectId && lockError && <div role="alert" className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">{lockError}</div>}
           <ProjectEditAccessContext.Provider value={{ enableEditing: enableProjectEditing, busy: lockBusy }}>
             <ProjectReadonlyContext.Provider value={!!activeProjectId && sessionLocked !== false}>{children}</ProjectReadonlyContext.Provider>

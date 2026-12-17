@@ -26,7 +26,9 @@ export function invoiceTemplateHeaders(kind: 'purchase' | 'sale') {
 export function readInvoiceExcel(buffer: Buffer, kind: 'purchase' | 'sale') {
   const book = XLSX.read(buffer, { type: 'buffer', cellDates: true });
   if (!book.SheetNames.length) throw new BadRequestException('El Excel está vacío.');
-  const matrix = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[book.SheetNames[0]], { header: 1, defval: '', blankrows: true });
+  const sheet = book.Sheets[book.SheetNames[0]];
+  const firstRow = XLSX.utils.decode_range(sheet['!ref'] || 'A1').s.r;
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '', blankrows: true });
   const names: Record<string, string[]> = { ...aliases, supplier: kind === 'sale' ? ['Cliente', 'Razón social cliente'] : ['Proveedor', 'Razón social proveedor'] };
   const locate = (row: unknown[], key: string) => row.findIndex(value => names[key].some(alias => normalize(alias) === normalize(value)));
   let headerIndex = matrix.findIndex(row => locate(row, 'number') >= 0 && locate(row, 'ruc') >= 0 && locate(row, 'supplier') >= 0);
@@ -42,7 +44,7 @@ export function readInvoiceExcel(buffer: Buffer, kind: 'purchase' | 'sale') {
     const cells = matrix[index];
     if (cells.every(isBlank)) continue;
     const value = (key: string) => columns[key] < 0 ? '' : cells[columns[key]];
-    if (cells.slice(0, 3).some(v => /^totales?$/.test(normalize(v))) && isBlank(value('number')) && isBlank(value('ruc'))) break;
+    if (isBlank(value('number')) && isBlank(value('ruc')) && cells.some(v => /^total(?:es)?(?:s|us)?$/.test(normalize(v)))) break;
     const currencyText = normalize(value('currency'));
     const hasUsd = !isBlank(value('baseUsd')) && (Number(value('baseUsd')) !== 0 || isBlank(value('basePen')));
     const currency = !currencyText ? hasUsd ? 'USD' : 'PEN' : ['usd', 'us$', '$', 'dolar', 'dolares'].includes(currencyText) ? 'USD' : ['pen', 's', 'sol', 'soles'].includes(currencyText) ? 'PEN' : String(value('currency')).toUpperCase();
@@ -54,7 +56,22 @@ export function readInvoiceExcel(buffer: Buffer, kind: 'purchase' | 'sale') {
     input.base = !isBlank(specificBase) ? specificBase : value('base');
     input.igv = !isBlank(specificIgv) ? specificIgv : value('igv');
     if (typeof input.validated !== 'boolean') input.validated = isBlank(input.validated) ? 'NO' : String(input.validated).trim().toUpperCase();
-    output.push({ rowNumber: index + 1, input });
+    output.push({ rowNumber: firstRow + index + 1, input });
+  }
+  const suppliersByRuc = new Map<string, Set<string>>();
+  for (const { input } of output) {
+    const ruc = String(input.ruc || '').trim();
+    const supplier = String(input.supplier || '').trim();
+    if (ruc && supplier) {
+      if (!suppliersByRuc.has(ruc)) suppliersByRuc.set(ruc, new Set());
+      suppliersByRuc.get(ruc)!.add(supplier);
+    }
+  }
+  for (const { input } of output) {
+    if (isBlank(input.supplier)) {
+      const known = suppliersByRuc.get(String(input.ruc || '').trim());
+      if (known?.size === 1) input.supplier = [...known][0];
+    }
   }
   if (!output.length || output.length > 2000) throw new BadRequestException('El Excel debe tener entre 1 y 2000 facturas.');
   return output;

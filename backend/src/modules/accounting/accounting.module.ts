@@ -59,7 +59,7 @@ export function validateInvoice(input: any, kind: InvoiceKind = 'purchase') {
   for (const key of ['base', 'igv', 'deduction', 'exchangeRate']) {
     const raw = input[key];
     row[key] = raw === '' || raw == null ? (key === 'exchangeRate' ? 1 : 0) : Number(raw);
-    if (!Number.isFinite(row[key]) || row[key] < 0 || (key === 'exchangeRate' && row[key] <= 0)) throw new BadRequestException(`${INVOICE_COLUMNS[key]}: importe inválido.`);
+    if (!Number.isFinite(row[key]) || (key !== 'base' && key !== 'igv' && row[key] < 0) || (key === 'exchangeRate' && row[key] <= 0)) throw new BadRequestException(`${INVOICE_COLUMNS[key]}: importe inválido.`);
   }
   if ((kind === 'purchase' || input.validated != null) && ![true, false, 'SI', 'SÍ', 'NO'].includes(input.validated)) throw new BadRequestException('Validada: usa SÍ o NO.');
   row.validated = [true, 'SI', 'SÍ'].includes(input.validated);

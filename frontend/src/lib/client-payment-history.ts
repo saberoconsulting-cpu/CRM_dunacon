@@ -16,7 +16,7 @@ export type ClientHistoryRow = RecordData & {
   monthlyInstallment: number; realizedPayment: number; openingBalance: number | null;
   capitalAmortization: number | null; interest: number | null;
   extraordinaryAmortization: number | null; closingBalance: number | null;
-  unappliedAmount: number; payment: RecordData | null; isFinancing: boolean;
+  unappliedAmount: number; roundingAdjustment?: number; payment: RecordData | null; isFinancing: boolean;
 };
 
 /** Contractual monthly projection using confirmed receipts. Actual money is
@@ -80,29 +80,29 @@ export function clientPaymentHistoryRows(history: RecordData): ClientHistoryRow[
     }
     if (tinyTailMerged && !realized && !records.length) continue;
     if (balance === 0 && !realized && !records.length) continue;
+    const initial = balance;
+    const interest = Number(row.installmentNo) <= grace ? 0 : Math.max(0, Math.round(initial * rate));
+    // When extraordinary amortization leaves only a rounding residue, close
+    // the paid installment with an explicit adjustment. Cash received is not
+    // increased, and no separate overdue installment is shown.
+    const previous = result.at(-1);
+    const noLaterReceipts = financing.slice(financing.indexOf(row)).every(candidate =>
+      !(applied.get(candidate) || 0) && !(receipts.get(candidate) || []).length);
+    if (initial > 0 && initial <= 10 && noLaterReceipts
+      && interest === 0 && realized === 0 && !records.length && previous?.isFinancing
+      && cents(previous.extraordinaryAmortization) >= initial) {
+      previous.roundingAdjustment = initial / 100;
+      previous.closingBalance = 0;
+      previous.paid = true;
+      previous.overdue = false;
+      balance = 0;
+      tinyTailMerged = true;
+      continue;
+    }
     // A reduced final term may remain in the stored schedule after its tiny
     // unpaid remainder was moved into the preceding payable installment.
     if (row.reduced && balance < 100 && !realized && !records.length
       && Number(row.installmentNo) === lastInstallmentNo) continue;
-    const initial = balance;
-    const interest = Number(row.installmentNo) <= grace ? 0 : Math.max(0, Math.round(initial * rate));
-    // Legacy receipts may leave a few cents after the last paid installment.
-    // Keep the remainder in that installment's display instead of inventing
-    // another payable row. The cash received and outstanding balance stay exact.
-    const previous = result.at(-1);
-    const noLaterReceipts = financing.slice(financing.indexOf(row)).every(candidate =>
-      !(applied.get(candidate) || 0) && !(receipts.get(candidate) || []).length);
-    if (!row.reduced && initial > 0 && initial < 100 && noLaterReceipts
-      && interest === 0 && realized === 0 && !records.length && previous?.isFinancing
-      && cents(previous.extraordinaryAmortization) >= initial) {
-      previous.monthlyInstallment = (cents(previous.monthlyInstallment) + initial) / 100;
-      previous.capitalAmortization = (cents(previous.capitalAmortization) + initial) / 100;
-      previous.extraordinaryAmortization = (cents(previous.extraordinaryAmortization) - initial) / 100;
-      previous.paid = false;
-      previous.overdue = !!previous.dueDate && String(previous.dueDate).slice(0, 10) < new Date().toISOString().slice(0, 10);
-      tinyTailMerged = true;
-      continue;
-    }
     const scheduled = Math.max(0, cents(row.amount));
     // Legacy schedules rounded every installment independently. Absorb only a
     // cents-sized rounding remainder at the contractual end, never a large

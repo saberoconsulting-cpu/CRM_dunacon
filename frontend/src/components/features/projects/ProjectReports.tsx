@@ -53,13 +53,16 @@ function ChartHeader({ title, subtitle, menuRows }: { title: string; subtitle: s
   );
 }
 
-function RangeFilter({ rangeMonths, onChange }: { rangeMonths: 1 | 6 | 12; onChange: (value: 1 | 6 | 12) => void }) {
+type SalesRange = 1 | 6 | 12 | 'all';
+
+function RangeFilter({ rangeMonths, onChange }: { rangeMonths: SalesRange; onChange: (value: SalesRange) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {([
         { value: 1 as const, label: 'Ultimo mes' },
         { value: 6 as const, label: '6 meses' },
         { value: 12 as const, label: 'Ultimo anio' },
+        { value: 'all' as const, label: 'Todos los años' },
       ]).map((option) => {
         const active = rangeMonths === option.value;
         return (
@@ -102,6 +105,15 @@ export function monthSequence(count: number): string[] {
   return months;
 }
 
+function allSalesMonths(rows: { month: string }[]): string[] {
+  const first = rows.map((row) => row.month).filter((month) => /^\d{4}-(0[1-9]|1[0-2])$/.test(month)).sort()[0];
+  if (!first) return [];
+  const [year, month] = first.split('-').map(Number);
+  const now = new Date();
+  const count = (now.getFullYear() - year) * 12 + now.getMonth() - month + 2;
+  return count > 0 ? monthSequence(count) : [first];
+}
+
 const CHART_COLORS = [BRAND.blue, BRAND.blueDark, '#16A36A', '#F59E0B', '#E11D48', '#8064A2', '#0EA5E9', '#64748B'];
 
 function proportion(value: number, base: number, minimum = 0) {
@@ -129,7 +141,7 @@ function EmptyChart({ text }: { text: string }) {
 // Envoltorio de grafica con el estilo del dashboard (borde + sombra suave).
 export function ChartShell({ title, subtitle, children, className = '', flex1 = false }: { title: string; subtitle: string; children: ReactNode; className?: string; flex1?: boolean }) {
   return (
-    <section className={`border bg-white p-4 ${flex1 ? 'flex flex-col' : ''} ${className}`} style={{ borderColor: BRAND.border, borderRadius: 6, boxShadow: '0 1px 2px rgba(16,24,40,.035)' }}>
+    <section className={`project-card-surface border bg-white p-4 ${flex1 ? 'flex flex-col' : ''} ${className}`} style={{ borderRadius: 6 }}>
       <div className="mb-4">
         <h3 className="text-sm font-semibold uppercase tracking-[0.08em]" style={{ color: BRAND.ink }}>{title}</h3>
         <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
@@ -422,6 +434,8 @@ export interface ProjectReportsData {
   constructionReal: number;
   constructionExecutionPct: number;
   paidAmount: number;
+  initialPaymentAmount: number;
+  paidInstallmentAmount: number;
   soldAmount: number;
   overdueAmount: number;
   delinquencyRate: number;
@@ -460,14 +474,14 @@ export interface ProjectReportsData {
 }
 
 export default function ProjectReports({ data, formatter }: { data: ProjectReportsData; formatter?: (value: number) => string }) {
-  const [rangeMonths, setRangeMonths] = useState<1 | 6 | 12>(6);
+  const [rangeMonths, setRangeMonths] = useState<SalesRange>(6);
   const [showIndicators, setShowIndicators] = useState(false);
   // Moneda unica de la pantalla: si el contenedor no inyecta un formateador,
   // se usa Soles por defecto (los montos llegan en soles desde la base de datos).
   const money = formatter || penMoney;
 
   const range = rangeMonths;
-  const timeline = monthSequence(range);
+  const timeline = range === 'all' ? allSalesMonths(data.salesByMonth) : monthSequence(range);
   const find = (rows: { month: string; monto: number }[], month: string) =>
     Number(rows.find((row) => row.month === month)?.monto || 0);
 
@@ -507,10 +521,10 @@ export default function ProjectReports({ data, formatter }: { data: ProjectRepor
   const collectionData = timeline.map((month) => ({ label: monthLabel(month), values: [find(data.salesByMonth, month)] }));
   const financingComparison = [{
     label: 'Total del proyecto',
-    values: [data.overdueInstallmentAmount, data.pendingAmount ?? 0],
+    values: [data.initialPaymentAmount, data.paidInstallmentAmount, data.overdueInstallmentAmount, data.pendingAmount ?? 0],
   }];
 
-  const rangeLabel = range === 1 ? 'Ultimo mes' : range === 6 ? 'Ultimos 6 meses' : 'Ultimos 12 meses';
+  const rangeLabel = range === 'all' ? 'Todos los años' : range === 1 ? 'Ultimo mes' : range === 6 ? 'Ultimos 6 meses' : 'Ultimos 12 meses';
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -535,19 +549,23 @@ export default function ProjectReports({ data, formatter }: { data: ProjectRepor
           <div className="mb-3 flex justify-end">
             <RangeFilter rangeMonths={rangeMonths} onChange={setRangeMonths} />
           </div>
-          <div className="min-h-[190px] flex-1">
-            <LineSeriesChart rows={collectionData} series={[{ name: 'Vendido', color: BRAND.blue }]} formatter={money} />
+          <div className="min-h-[190px] flex-1 overflow-x-auto">
+            <div className="h-full" style={range === 'all' ? { minWidth: Math.max(0, collectionData.length * 52) } : undefined}>
+              <LineSeriesChart rows={collectionData} series={[{ name: 'Vendido', color: BRAND.blue }]} formatter={money} />
+            </div>
           </div>
         </ChartShell>
 
-        <ChartShell title="Cuotas en mora vs por financiar" subtitle="Pago de Lotes por Cliente" flex1>
+        <ChartShell title="PAGO DE LOTES - TIPO DE CUOTAS" subtitle="Total del proyecto" flex1>
           <div className="min-h-[190px] flex-1">
             <GroupedColumns
               rows={financingComparison}
               formatter={money}
               series={[
+                { name: 'Pago Cuota Inicial', color: '#0F8B5F' },
+                { name: 'Pago Cuotas', color: '#16A36A' },
                 { name: 'Cuotas en mora', color: '#E11D48' },
-                { name: 'Cuotas por financiar', color: BRAND.blue },
+                { name: 'Cuotas Financiadas', color: BRAND.blue },
               ]}
             />
           </div>
@@ -572,7 +590,7 @@ export default function ProjectReports({ data, formatter }: { data: ProjectRepor
         <button
           type="button"
           onClick={() => setShowIndicators((value) => !value)}
-          className="flex w-full items-center justify-between gap-3 rounded-md border bg-white px-4 py-3 text-left transition-colors hover:bg-slate-50"
+          className="project-card-surface flex w-full items-center justify-between gap-3 rounded-md border bg-white px-4 py-3 text-left transition-colors hover:bg-slate-50"
           style={{ borderColor: showIndicators ? BRAND.blue : BRAND.border }}
         >
           <span className="min-w-0">

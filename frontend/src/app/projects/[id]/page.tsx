@@ -321,6 +321,8 @@ export default function ProjectPage() {
               constructionReal: obraReal,
               constructionExecutionPct: obraExecutionPct,
               paidAmount,
+              initialPaymentAmount: financingTotal.initialAmount,
+              paidInstallmentAmount: financingTotal.paidInstallmentAmount,
               soldAmount,
               overdueAmount,
               delinquencyRate,
