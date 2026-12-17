@@ -7,7 +7,7 @@ export const KPI_GRID_3 = 'kpi-grid-3';
 /** Acabado tomado de los indicadores de Flujo de caja. */
 export function cashflowKpiStyle(tone: string): CSSProperties {
   return {
-    border: `1px solid ${tone}80`,
+    border: `1px solid ${tone}B3`,
     borderTop: `3px solid ${tone}`,
     background: `linear-gradient(145deg, #FFFFFF 45%, ${tone}0A 100%)`,
     boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)',
