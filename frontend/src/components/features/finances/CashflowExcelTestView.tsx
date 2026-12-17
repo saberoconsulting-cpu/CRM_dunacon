@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import { salesByYear } from '@/lib/sales-by-year';
 import { BRAND } from '@/lib/types';
 import { Toaster, toast } from '@/components/ui/ui';
+import { cashflowKpiStyle } from '@/components/ui/Metrics';
 import { formatCurrency, useDisplayCurrency, DEFAULT_EXCHANGE_RATE } from '@/lib/currency';
 
 type Row = { id: string; label: string; group?: boolean; computed?: boolean; values: number[]; parentId?: string; depth?: number };
@@ -1939,7 +1940,7 @@ export default function CashflowExcelTestView({ projectId }: { projectId: number
                         const tone = tones[key];
                         const Icon = icons[key];
                         return (
-                            <article key={key} className="min-w-0 rounded-xl border bg-white p-3 shadow-sm sm:p-3.5" style={{ borderColor: `${tone}80`, borderTop: `3px solid ${tone}`, background: `linear-gradient(145deg, #FFFFFF 45%, ${tone}0A 100%)` }}>
+                            <article key={key} className="min-w-0 rounded-xl border bg-white p-3 shadow-sm sm:p-3.5" style={cashflowKpiStyle(tone)}>
                                 <div className="flex min-h-10 items-center gap-2">
                                     <span aria-hidden="true" className="grid h-7 w-7 shrink-0 place-items-center rounded-lg" style={{ background: `${tone}15`, color: tone }}><Icon size={15} /></span>
                                     <p className="min-w-0 text-[10px] font-semibold uppercase leading-4 tracking-wide text-slate-500">{label}</p>
@@ -1968,7 +1969,7 @@ export default function CashflowExcelTestView({ projectId }: { projectId: number
                         { label: 'Punto de equilibrio', value: breakEvenLots === null ? '-' : `${formatPlainInteger(breakEvenLots)} lotes`, helper: `Lotes para cubrir costos - ${formatPlainInteger(totalLots)} totales`, tone: '#E11D48' },
                         { label: 'Capital maximo requerido', value: showAmount(maxCapitalRequired), helper: 'Max. deficit de caja acumulado', tone: BRAND.blueDark },
                     ].map(({ label, value, helper, tone }) => (
-                        <div key={label} className="min-w-0 rounded-xl border bg-white px-3 py-3 shadow-sm" style={{ borderColor: `${tone}99`, borderTop: `3px solid ${tone}` }}>
+                        <div key={label} className="min-w-0 rounded-xl border bg-white px-3 py-3 shadow-sm" style={cashflowKpiStyle(tone)}>
                             <p className="truncate text-[11px] font-semibold uppercase tracking-wide" style={{ color: tone }} title={label}>{label}</p>
                             <p className="mt-1 truncate text-center text-lg font-bold tabular-nums" style={{ color: BRAND.ink }} title={value}>{value}</p>
                             <p className="mt-1 truncate text-[11px] text-slate-400" title={helper}>{helper}</p>

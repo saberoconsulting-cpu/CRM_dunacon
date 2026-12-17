@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { FiActivity, FiAlertTriangle, FiArrowDownCircle, FiChevronDown, FiCreditCard, FiDollarSign, FiMoreVertical, FiPieChart, FiTag, FiTrendingUp } from 'react-icons/fi';
 import { moneyGlobal } from '@/lib/currency';
 import { BRAND } from '@/lib/types';
+import { cashflowKpiStyle } from '@/components/ui/Metrics';
 
 // --- Formato ---
 // Formato por defecto: Soles. El contenedor inyecta el formateador de la moneda
@@ -18,7 +19,7 @@ function pct(value: unknown): string {
 
 function KpiTile({ label, value, helper, icon, accent }: { label: string; value: string; helper?: string; icon: ReactNode; accent: string }) {
   return (
-    <div className="rounded-md border bg-white px-3 py-2.5 shadow-sm" style={{ borderColor: `${accent}99`, borderTop: `3px solid ${accent}` }}>
+    <div className="rounded-md border bg-white px-3 py-2.5 shadow-sm" style={cashflowKpiStyle(accent)}>
       <div className="flex items-center justify-between gap-2">
         <p className="min-w-0 truncate text-[11px] font-semibold uppercase" style={{ color: '#6B7280' }}>{label}</p>
         <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-xs" style={{ background: `${accent}12`, color: accent }}>{icon}</span>
@@ -198,10 +199,12 @@ function LineSeriesChart({
   rows,
   series,
   formatter = penMoney,
+  onHover,
 }: {
   rows: { label: string; values: number[] }[];
   series: { name: string; color: string }[];
   formatter?: (value: number) => string;
+  onHover?: (index: number | null) => void;
 }) {
   const [hover, setHover] = useState<number | null>(null);
 
@@ -224,7 +227,7 @@ function LineSeriesChart({
   return (
     <div className="flex h-full flex-col space-y-3">
       <div className="grid min-h-0 flex-1 grid-cols-[3rem_minmax(0,1fr)] gap-2">
-        <div className="relative text-right text-[10px] tabular-nums text-slate-500">
+        <div className="sticky left-0 z-10 bg-white pr-1 text-right text-[10px] tabular-nums text-slate-500">
           {ticks.map((tick, index) => (
             <span key={index} className="absolute right-0 -translate-y-1/2" style={{ top: `${index * 25}%` }}>
               {formatter(Math.round(tick)).replace('US$ ', '')}
@@ -266,45 +269,24 @@ function LineSeriesChart({
               );
             })}
 
-            {seriesPoints.map((points, seriesIndex) =>
-              points.map((point, rowIndex) => (
-                <circle
-                  key={`${seriesIndex}-${rowIndex}`}
-                  cx={point.x}
-                  cy={100 - point.y}
-                  r={hover === rowIndex ? 3.4 : 2.4}
-                  fill="#fff"
-                  stroke={series[seriesIndex].color}
-                  strokeWidth="2"
-                  vectorEffect="non-scaling-stroke"
-                  className="transition-all duration-200"
-                />
-              )),
-            )}
           </svg>
+
+          {seriesPoints.map((points, seriesIndex) => points.map((point, rowIndex) => (
+            <span
+              key={`${seriesIndex}-${rowIndex}`}
+              className={`pointer-events-none absolute z-10 rounded-full border-2 bg-white transition-[width,height] duration-150 ${hover === rowIndex ? 'h-2.5 w-2.5' : 'h-1.5 w-1.5'}`}
+              style={{ left: `${((point.x + 2) / 104) * 100}%`, top: `${((100 - point.y + 6) / 112) * 100}%`, borderColor: series[seriesIndex].color, transform: 'translate(-50%, -50%)' }}
+            />
+          )))}
 
           <div className="absolute inset-0 flex">
             {rows.map((row, index) => (
               <div
                 key={row.label}
                 className="relative h-full flex-1"
-                onMouseEnter={() => setHover(index)}
-                onMouseLeave={() => setHover(null)}
+                onMouseEnter={() => { setHover(index); onHover?.(index); }}
+                onMouseLeave={() => { setHover(null); onHover?.(null); }}
               >
-                {hover === index && (
-                  <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 w-max -translate-x-1/2 rounded-md border bg-white px-2.5 py-1.5 shadow-xl" style={{ borderColor: BRAND.border }}>
-                    <p className="mb-1 text-center text-[10px] font-semibold uppercase text-slate-500">{row.label}</p>
-                    {series.map((item, i) => (
-                      <div key={item.name} className="flex items-center justify-between gap-4 text-[11px]">
-                        <span className="inline-flex items-center gap-1.5 text-slate-500">
-                          <span className="h-2 w-2 rounded-full" style={{ background: item.color }} />
-                          {item.name}
-                        </span>
-                        <b className="tabular-nums" style={{ color: BRAND.ink }}>{formatter(row.values[i] || 0)}</b>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             ))}
           </div>
@@ -475,6 +457,7 @@ export interface ProjectReportsData {
 
 export default function ProjectReports({ data, formatter }: { data: ProjectReportsData; formatter?: (value: number) => string }) {
   const [rangeMonths, setRangeMonths] = useState<SalesRange>(6);
+  const [hoveredSalesMonth, setHoveredSalesMonth] = useState<number | null>(null);
   const [showIndicators, setShowIndicators] = useState(false);
   // Moneda unica de la pantalla: si el contenedor no inyecta un formateador,
   // se usa Soles por defecto (los montos llegan en soles desde la base de datos).
@@ -547,11 +530,16 @@ export default function ProjectReports({ data, formatter }: { data: ProjectRepor
 
         <ChartShell title="Ventas por mes" subtitle={rangeLabel} flex1>
           <div className="mb-3 flex justify-end">
-            <RangeFilter rangeMonths={rangeMonths} onChange={setRangeMonths} />
+            <RangeFilter rangeMonths={rangeMonths} onChange={(value) => { setHoveredSalesMonth(null); setRangeMonths(value); }} />
+          </div>
+          <div className="mb-2 min-h-5 text-right text-xs font-semibold tabular-nums" style={{ color: BRAND.ink }}>
+            {hoveredSalesMonth !== null && collectionData[hoveredSalesMonth]
+              ? `${monthLabel(collectionData[hoveredSalesMonth].label)}: ${money(collectionData[hoveredSalesMonth].values[0])}`
+              : 'Desliza el gráfico y señala un mes para ver su monto'}
           </div>
           <div className="min-h-[190px] w-full min-w-0 max-w-full flex-1 overflow-x-auto">
             <div className="h-full" style={range === 'all' ? { minWidth: Math.max(0, collectionData.length * 52) } : undefined}>
-              <LineSeriesChart rows={collectionData} series={[{ name: 'Vendido', color: BRAND.blue }]} formatter={money} />
+              <LineSeriesChart rows={collectionData} series={[{ name: 'Vendido', color: BRAND.blue }]} formatter={money} onHover={setHoveredSalesMonth} />
             </div>
           </div>
         </ChartShell>

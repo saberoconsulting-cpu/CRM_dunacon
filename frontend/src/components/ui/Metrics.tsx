@@ -4,6 +4,17 @@ export const KPI_GRID_6 = 'kpi-grid-6';
 export const KPI_GRID_8 = 'kpi-grid-8';
 export const KPI_GRID_3 = 'kpi-grid-3';
 
+/** Acabado tomado de los indicadores de Flujo de caja. */
+export function cashflowKpiStyle(tone: string): CSSProperties {
+  return {
+    border: `1px solid ${tone}80`,
+    borderTop: `3px solid ${tone}`,
+    borderRadius: 12,
+    background: `linear-gradient(145deg, #FFFFFF 45%, ${tone}0A 100%)`,
+    boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)',
+  };
+}
+
 export type KpiCardSize = 'compact' | 'expanded';
 
 const LABEL_CLASS = 'min-w-0 text-[10px] font-semibold uppercase leading-tight tracking-wide sm:text-[11px]';
@@ -109,7 +120,7 @@ export function KpiCardShell({
     onClick ? 'cursor-pointer text-left hover:-translate-y-0.5 hover:shadow-lg' : '',
     className,
   ].filter(Boolean).join(' ');
-  const style = { borderColor: `${tone}99`, borderTop: `3px solid ${tone}` };
+  const style = cashflowKpiStyle(tone);
 
   const inner = (
     <>

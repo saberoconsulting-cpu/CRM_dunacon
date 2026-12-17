@@ -4,7 +4,7 @@ import WorkspacePanel from '@/components/layout/WorkspacePanel';
 import { clientPaymentHistoryRows, clientPaymentHistoryTotals, formatClientHistoryDate } from '@/lib/client-payment-history';
 import { useEffect, useState, useCallback, useRef, type ReactNode } from 'react';
 import { Toaster, toast, Field, EmptyState } from '@/components/ui/ui';
-import { KpiCard } from '@/components/ui/Metrics';
+import { KpiCard, cashflowKpiStyle } from '@/components/ui/Metrics';
 import { api, getToken, uploadFile } from '@/lib/api';
 import { financingCapitalAndInterest } from '@/lib/financing-interest';
 import { lotPaymentSummary } from '@/lib/lot-payment-summary';
@@ -275,7 +275,7 @@ function EmptyChart({ text }: { text: string }) {
 function MiniMetric({ label, value, color = INK }: { label: string; value: string; color?: string }) {
   const accent = color === INK ? BLUE : color;
   return (
-    <div className="rounded-md border bg-white px-3 py-2" style={{ borderColor: `${accent}99`, borderTop: `3px solid ${accent}` }}>
+    <div className="rounded-md border bg-white px-3 py-2" style={cashflowKpiStyle(accent)}>
       <p className="text-[11px] font-medium" style={{ color: MUTED }}>{label}</p>
       <p className="mt-0.5 text-sm font-bold tabular-nums" style={{ color }}>{value}</p>
     </div>

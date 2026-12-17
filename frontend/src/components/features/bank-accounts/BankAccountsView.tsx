@@ -8,6 +8,7 @@ import CategoryMasterPanel from '@/components/features/bank-accounts/CategoryMas
 import { api, uploadFile } from '@/lib/api';
 import { printHtml } from '@/lib/print';
 import { BRAND } from '@/lib/types';
+import { cashflowKpiStyle } from '@/components/ui/Metrics';
 import { useDisplayCurrency, DEFAULT_EXCHANGE_RATE } from '@/lib/currency';
 
 type Movement = {
@@ -726,7 +727,7 @@ export default function BankAccountsView({ projectId }: { projectId: number }) {
               <div
                 key={card.label}
                 className="min-w-0 rounded-md border bg-white p-3 sm:p-4"
-                style={{ borderColor: `${card.color}99`, borderTop: `3px solid ${card.color}` }}
+                style={cashflowKpiStyle(card.color)}
               >
                 <p className="truncate text-[10px] font-semibold uppercase leading-tight tracking-wide sm:text-xs" style={{ color: MUTED }} title={card.label}>{card.label}</p>
                 {card.label === 'Saldo inicial de la cuenta' ? (
